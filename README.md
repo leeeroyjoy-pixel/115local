@@ -2,11 +2,15 @@
 
 Windows x64 个人影音库客户端。用 115 账号同步网盘文件，按电影墙浏览作品，核对 Wiki 的拥有状态，管理云下载和云端整理。
 
-## 影片喜好与悬停控制（1.8.0 源码版）
+## 影片喜好与悬停控制（1.8.0）
 
 单片播放时可在底栏标记「喜欢」或「不喜欢」，再点一次取消。标记按作品保存在本机，与收藏相互独立。在「全部作品 → 筛选 → 观看状态」可按喜好找片。
 
 多宫格的控制条默认隐藏。鼠标移到影片上可标记或操作该格，移到播放区顶部可切换布局或换一批。移开后自动收起。
+
+## Wiki 一键云下载（1.8.0）
+
+在 Wiki 海报或表格页设置筛选和排序，点击「一键云下载」即可跨页提交最多 100 条有效链接。默认使用上次批量提交的目录，首次使用时查找根目录下的 `/云下载`。点击即提交，可能消耗 115 配额。详见 [Wiki 使用说明](Wiki说明.md)。
 
 ## 连续整理（1.7.1）
 
@@ -18,7 +22,7 @@ Windows x64 个人影音库客户端。用 115 账号同步网盘文件，按电
 
 ## 下载安装
 
-**[下载 Windows x64 安装包 1.7.1](https://github.com/leeeroyjoy-pixel/115local/releases/download/v1.7.1/115Local-1.7.1-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/leeeroyjoy-pixel/115local/releases/tag/v1.7.1)
+**[下载 Windows x64 安装包 1.8.0](https://github.com/leeeroyjoy-pixel/115local/releases/download/v1.8.0/115Local-1.8.0-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/leeeroyjoy-pixel/115local/releases/tag/v1.8.0)
 
 安装包已包含 .NET 8，首次启动前自动创建空片库。安装向导默认联网下载并校验可选的 libmpv 播放组件，可稍后重跑安装包补装。需安装 Microsoft Edge WebView2 运行时。安装程序未做代码签名。
 

@@ -5,8 +5,10 @@ const q=document.createElement('input');
 q.type='search';q.placeholder='搜索 Wiki · 番号、片名、演员或标签';q.maxLength=160;q.hidden=true;
 search.after(q);
 box.innerHTML='<div class="wkTop"><div><div class="wkLabel">AVDANYU</div><h1>Wiki</h1></div><div id="wkStats"></div><div class="stretch"></div>'+
+ '<button id="wkBatch" class="primary" disabled title="按当前排序跨页选取，直接提交到默认目录，可能消耗 115 配额">'+ic('bolt')+'一键云下载 · 最多 100 条</button>'+
  '<button id="wkLayout" title="切换横版与竖版">'+ic('layout')+'</button><input aria-label="卡片大小" type="range" id="wkSize" min="140" max="296" step="12">'+
  '<select aria-label="排序" id="wkSort">'+opts({recent:'最新发行',old:'最早发行',code:'番号排序'})+'</select></div>'+
+ '<div id="wkReport" hidden role="status"><div></div><button id="wkShowTasks">查看下载任务</button><button id="wkDismiss" aria-label="关闭结果">×</button></div>'+
  '<div id="actorBand" hidden></div><div class="wkBar"><div id="wkOwn"><button data-own="" class="active">全部</button><button data-own="yes">已拥有</button><button data-own="no">未拥有</button><button data-own="maybe" hidden>待核对</button></div>'+
  '<select id="wkSource" aria-label="资料来源">'+opts({'':'全部资料',links:'有下载源',main:'avdanyu 主库',extra:'LTX 补充库'})+'</select>'+
  '<select id="wkYear" aria-label="发行年份"><option value="">全部年份</option>'+Array.from({length:new Date().getFullYear()-1996},(_,i)=>'<option>'+(new Date().getFullYear()+1-i)+'</option>').join('')+'</select>'+
@@ -15,6 +17,29 @@ box.innerHTML='<div class="wkTop"><div><div class="wkLabel">AVDANYU</div><h1>Wik
 const grid=$('#wkGrid'),source=$('#wkSource'),year=$('#wkYear'),sort=$('#wkSort'),size=$('#wkSize');
 let ownership='',sequence=0,timer,result=null,working='',keepPos=false,openId=0,busy=false;
 const messages=new Map();
+const batch=$('#wkBatch'),report=$('#wkReport');
+let submitting=false;
+function updateBatch(){
+ batch.disabled=busy||submitting||!result?.count||!$('#progress').hidden;
+}
+batch.onclick=()=>{
+ if(batch.disabled)return;
+ submitting=true;report.hidden=true;updateBatch();
+ post('wikiBatch',String(sequence))
+};
+$('#wkShowTasks').onclick=()=>{$('#cloudNav').click();$('#tasksTab').click()};
+$('#wkDismiss').onclick=()=>{report.hidden=true};
+function batchDone(d){
+ submitting=false;updateBatch();
+ const stats=['115 已接收 '+d.accepted+' 条'];
+ for(const [n,label] of [[d.failed,'失败'],[d.unknown,'待核实'],[d.skipped,'未发送'],[d.duplicates,'跳过重复'],[d.owned,'跳过已有'],[d.conflicts,'番号冲突']]){
+  if(n)stats.push(label+' '+n+' 条')
+ }
+ if(d.path)stats.push('保存到 '+d.path);
+ report.firstChild.textContent=stats.join('  ·  ')+(d.message?'。'+d.message:'');
+ report.hidden=false;
+ if(!test)toast(d.message||'Wiki 云下载已提交 '+d.accepted+' 条')
+}
 Live.setup({read,render,get:()=>({text:q.value,number:result?.number||1,genreFilter,ownership,source:source.value,year:year.value,sort:sort.value}),restore:v=>{
  q.value=v.text||'';genreFilter=v.genreFilter;choose(v.ownership);source.value=v.source;year.value=v.year;sort.value=v.sort;read(v.number||1)
 }});
@@ -26,7 +51,7 @@ function read(n=1,keep=false){
  if(box.hidden)return;
  Live.active();
  Genres.chips($('#wkGenreBtn'),$('#wkGenres'),genreFilter,selectGenres);
- keepPos=keep;busy=true;grid.inert=true;
+ keepPos=keep;busy=true;updateBatch();grid.inert=true;
  $('#wkNotice').textContent='正在读取本地资料…';
  post('wikiRead',String(++sequence),q.value.trim(),{page:n,preferences:Live.preferences(),ownership,genres:genreFilter?.names||[],join:genreFilter?.join||'any',needGenres:genreList?0:1,source:source.value,year:year.value,sort:sort.value})
 }
@@ -76,7 +101,7 @@ function reset(text=''){
 $('#wkOwn').onclick=ev=>{if(ev.target.dataset.own!=null){choose(ev.target.dataset.own);read()}};
 $('#wkReset').onclick=()=>reset();
 for(const control of [source,year,sort])control.onchange=()=>read();
-q.oninput=ev=>{clearTimeout(timer);if(!ev.isComposing)timer=setTimeout(()=>read(),280)};
+q.oninput=ev=>{clearTimeout(timer);sequence++;busy=true;updateBatch();if(!ev.isComposing)timer=setTimeout(()=>read(),280)};
 q.onkeydown=ev=>{if(ev.key=='Enter'&&!ev.isComposing)read()};
 size.oninput=()=>{settings.size=+size.value;$('#size').value=size.value;grid.style.setProperty('--wkSize',size.value+'px')};
 size.onchange=save;$('#wkLayout').onclick=()=>{settings.wide=!settings.wide;save();render()};
@@ -175,6 +200,8 @@ function detail(r){
 }
 web.addEventListener('message',ev=>{
  const {op,data:d}=ev.data;
+ if(op==='progress')updateBatch();
+ if(op==='wikiBatchDone')batchDone(d);
  if(op==='drafts'&&$('#wkLink'))$('#wkLink').onchange();
  if(op=='wikiReload'){closeModal();toast('资源已保存到本机');read(result?.number||1,true)}
  if(op=='wikiChanged'){genreList=null;messages.clear()}
@@ -182,9 +209,9 @@ web.addEventListener('message',ev=>{
  if(op=='data'&&!box.hidden){$('#back').disabled=false;read(result?.number||1,true)}
  if(op=='wikiPage'&&d.token===String(sequence)&&!box.hidden){
   busy=false;grid.inert=false;
-  if(d.error){result=null;$('#wkNotice').textContent=d.error;grid.replaceChildren();for(const b of box.querySelectorAll('.wkPager'))b.hidden=true;return}
+  if(d.error){result=null;updateBatch();$('#wkNotice').textContent=d.error;grid.replaceChildren();for(const b of box.querySelectorAll('.wkPager'))b.hidden=true;return}
   if(d.genres){genreList=d.genres;$('#wkGenreBtn').disabled=false}
-  result=d.result;render();Live.remember();
+  result=d.result;updateBatch();render();Live.remember();
   if($('#wkAdd')){const r=result.rows.find(x=>x.meta.mid===openId);if(r)detail(r);else closeModal()}
  }
  if(op=='wikiResult'){
@@ -204,6 +231,11 @@ if(test)window.wikiUITest=async()=>{
  const all=result.total;let ok=actorOK&&grid.children.length===60&&box.scrollWidth<=box.clientWidth;
  $('.wkPager').lastChild.click();await wait();ok=ok&&result.number===2;
  $('#tableBtn').click();ok=ok&&grid.querySelectorAll('.wkRecord').length===60;
+ batch.click();
+ const guarded=batch.disabled;
+ for(let i=0;i<240&&submitting;i++)await new Promise(r=>setTimeout(r,25));
+ const batchOK=guarded&&!submitting&&!report.hidden&&report.textContent.includes('115 已接收 100 条')&&report.textContent.includes('/模拟目录');
+ $('#wkDismiss').click();ok=ok&&batchOK&&report.hidden&&!batch.disabled;
  $('#tableBtn').click();
  $('#feedBtn').click();ok=ok&&!!$('#feedMonth');closeModal();
  $('#wkSpace').click();ok=ok&&!!$('#wkRules');closeModal();
@@ -256,6 +288,6 @@ if(test)window.wikiUITest=async()=>{
   $('#feedBtn').click();
   return {ok,all}
  }
- $('#back').click();return {ok:!!ok&&!page.hidden&&box.hidden,all,actorOK,counts,draftsOK}
+ $('#back').click();return {ok:!!ok&&!page.hidden&&box.hidden,all,actorOK,counts,draftsOK,batchOK}
 }
 })();

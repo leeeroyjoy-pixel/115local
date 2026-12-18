@@ -121,6 +121,23 @@ partial class MainWindow
         FolderKey(new("0", "/"));
         Send("cloudDest", new { items = folders.Values.OrderBy(f => f.path).ToList(), id = id != "" ? id : library.Get("cloud-dir") ?? "" });
     }
+    async Task<CloudReply> SubmitCloudRow(PlanRow row, Destination dest)
+    {
+        var link = row.input!;
+        var digest = CloudPlan.Digest(link.identity);
+        var retry = row.retry != "" && taskCache.TryGetValue(row.retry, out var source) && source.folder == dest.id;
+        var res = retry ? await Drive.Restart(library, row.retry, lifetime.Token) : await Drive.Enqueue(library, link.url, dest.id, lifetime.Token);
+        Reconcile(digest, res);
+        if (res.ok || res.unknown)
+        {
+            recent[digest] = DateTime.UtcNow;
+            if (res.hash != "") pending.Add("h" + res.hash.ToLowerInvariant());
+            else if (retry) pending.Add("h" + row.retry.ToLowerInvariant());
+            else pending.Add(digest);
+            try { RememberWatch(); } catch { Paths.Log("cloud watch persistence"); }
+        }
+        return res;
+    }
     async Task CloudCommand(string op, string key, string arg, JsonElement req)
     {
         if (op == "cloudInit") { ListFolders(""); return; }
@@ -220,17 +237,7 @@ partial class MainWindow
                 }
                 if (recent.TryGetValue(digest, out var time) && DateTime.UtcNow - time < TimeSpan.FromMinutes(10)) return new(false, "", "本次已提交");
                 Progress($"正在提交 {++sent} / {chosen.Count}");
-                var retry = row.retry != "" && taskCache.TryGetValue(row.retry, out var source) && source.folder == dest.id;
-                var res = retry ? await Drive.Restart(library, row.retry, lifetime.Token) : await Drive.Enqueue(library, link.url, dest.id, lifetime.Token);
-                Reconcile(digest, res);
-                if (res.ok || res.unknown)
-                {
-                    recent[digest] = DateTime.UtcNow;
-                    if (res.hash != "") pending.Add("h" + res.hash.ToLowerInvariant());
-                    else if (retry) pending.Add("h" + row.retry.ToLowerInvariant());
-                    else pending.Add(digest);
-                    RememberWatch();
-                }
+                var res = await SubmitCloudRow(row, dest);
                 if (res.ok) accepted++;
                 return res;
             }, item => Send("cloudResult", new { ticket, item }), task.Token);

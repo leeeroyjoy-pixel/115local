@@ -125,6 +125,7 @@ partial class MainWindow : Window
         if (op == "feed" && key == "status") { PushStatus(); return; }
         if (op == "wikiFacets") { var matches = await Task.Run(() => Wiki.Lookup(key, arg)); Send("facetOptions", new { key, arg, matches }); return; }
         if (op == "wikiRead") { await WikiRead(req, key, arg); return; }
+        if (op == "wikiBatch") { await WikiBatchDownload(key); return; }
         if (verify)
         {
             if (op is "tidyBrowse" or "tidyScan" or "tidyPlan" or "tidyApply") { await Organize(op, key, arg); return; }

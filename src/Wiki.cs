@@ -23,7 +23,7 @@ record WikiLink(int rid, string source, string type, long size, string name, str
 record WikiCard(Meta meta, string code, string owned, bool ambiguous, bool extra, List<WikiLink> links);
 record WikiPage(int total, int count, int number, int pages, int owned, int available, List<WikiCard> rows, int hits, int have, int miss, int unsure);
 
-class Wiki
+partial class Wiki
 {
     const int PageSize = 60;
     readonly object gate = new();
@@ -232,7 +232,17 @@ class Wiki
         var last = wiki.Read(library.all, q, int.MaxValue);
         var owned = wiki.Read(library.all, q with { ownership = "yes" }, 1);
         var missing = wiki.Read(library.all, q with { ownership = "no", source = "links" }, 1);
+        var ordered = q with { source = "links", ownership = "no", sort = "old" };
+        var second = wiki.Read(library.all, ordered, 2);
+        var selection = wiki.Capture(ordered, library.all);
         var code = wiki.Read(library.all, q with { text = "mird00270" }, 1);
+        var batch = WikiBatch.Select(ReadWorks(selection, default), [], [], default);
+        var positions = selection.ids.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
+        var order = batch.Rows.Select(x => positions[x.workId]).ToList();
+        if (selection.ids[PageSize] != second.rows[0].meta.mid || batch.Rows.Count != 100 ||
+            order.First() >= PageSize || order.Last() < PageSize || !order.SequenceEqual(order.Order()))
+            throw new Exception("cross-page batch or changed filter");
+        await WikiBatchTest.Run();
         if (first.total != main.count + extra.count || first.rows.Count != PageSize || last.number != first.pages || last.rows.Count == 0 ||
             first.owned != owned.count || owned.rows.Any(r => r.owned == "") || missing.rows.Any(r => r.owned != "" || r.links.Count == 0) ||
             !code.rows.Any(r => r.owned == "MIRD-270")) throw new Exception("paging/filtering");
@@ -260,6 +270,6 @@ class Wiki
         var ok = await Submit(input, dest, [], Fake);
         var dup = await Submit(input, dest, [new CloudItem("", "", "active", "", 0, "", "", "42", false, true) { url = input.url }], Fake);
         if (!ok.ok || dup.ok || sent != 1) throw new Exception("duplicate");
-        File.WriteAllText(Paths.Data("wiki-test.txt"), $"PASS tags={wiki.GenreChoices.Length} any={any.count} all={both.count} main={main.count} extra={extra.count} total={first.total} owned={owned.count} available={first.available} missingWithLinks={missing.count} pages={last.pages} mock={sent}");
+        File.WriteAllText(Paths.Data("wiki-test.txt"), $"PASS tags={wiki.GenreChoices.Length} any={any.count} all={both.count} main={main.count} extra={extra.count} total={first.total} owned={owned.count} available={first.available} missingWithLinks={missing.count} pages={last.pages} mock={sent} batch={batch.Rows.Count}");
     }
 }
