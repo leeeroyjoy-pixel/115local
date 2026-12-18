@@ -32,8 +32,13 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <DockPanel>
-        <Border DockPanel.Dock="Top" Background="#111824" Padding="18,12,14,12">
+    <Grid Name="Viewport">
+        <Grid Name="Wall" Margin="6">
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+        </Grid>
+        <Popup Name="Toolbar" Placement="Relative" PlacementTarget="{Binding ElementName=Viewport}" StaysOpen="True">
+        <StackPanel Background="#111824" Width="{Binding ActualWidth, ElementName=Viewport}">
+        <Border Padding="18,12,14,12">
             <DockPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                     <UniformGrid Rows="2" Columns="2" Height="23" Width="23" Margin="0,0,10,0">
@@ -56,12 +61,11 @@
                 <TextBlock Name="Scope" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#9CAFC5" Margin="16,0,5,0"/>
             </DockPanel>
         </Border>
-        <DockPanel DockPanel.Dock="Bottom" Margin="16,1,16,9">
+        <DockPanel Margin="16,1,16,9">
             <TextBlock Name="Stats" DockPanel.Dock="Right" Foreground="#90A3BF" VerticalAlignment="Center" Margin="14,0,0,0"/>
             <TextBlock Name="Hint" Foreground="#A8BCD6" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <Grid Name="Wall" Margin="6">
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-        </Grid>
-    </DockPanel>
+        </StackPanel>
+        </Popup>
+    </Grid>
 </Window>

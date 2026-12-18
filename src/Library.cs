@@ -103,6 +103,22 @@ class Library
     public byte[]? Avatar(string name) => Scalar("select data from ref.avatars where name=$a", name) as byte[];
     public string? Get(string key) => Scalar("select v from prefs where k=$a", key) as string;
     public void Set(string k, string val) => Exec("insert or replace into prefs values($a,$b)", k, val);
+    // Playback windows share one library on the UI thread. Keys match the movie wall.
+    Dictionary<string, int>? reactions;
+    public IReadOnlyDictionary<string, int> Reactions => reactions ??=
+        JsonSerializer.Deserialize<Dictionary<string, int>>(Get("reactions") ?? "{}") ?? new();
+    public event Action<string, int>? ReactionChanged;
+    public void ToggleReaction(string key, int choice)
+    {
+        if (key.Length == 0 || choice is not (1 or -1)) return;
+        int value = Reactions.GetValueOrDefault(key) == choice ? 0 : choice;
+        var updated = new Dictionary<string, int>(Reactions);
+        if (value == 0) updated.Remove(key);
+        else updated[key] = value;
+        Set("reactions", JsonSerializer.Serialize(updated));
+        reactions = updated;
+        ReactionChanged?.Invoke(key, value);
+    }
     public string Status => Get("synced") ?? "本地导入";
     public void Backup()
     {

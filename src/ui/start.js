@@ -15,7 +15,7 @@ function mosaicOptions(){
  const tile=n=>'<button data-cols="'+n+'"><span class="mDiagram" style="grid-template-columns:repeat('+n+',1fr)">'+'<i></i>'.repeat(n*2)+'</span><b>'+n+' × 2</b><small>'+n*2+' 路视频</small></button>';
  openModal(head('随机多宫格')+'<div id="mPanel"><h3>选择布局</h3><div id="mLayouts">'+[2,3,4].map(tile).join('')+'</div>'+
  '<h3>随机范围</h3><div id="mRange"><button id="mAll">全部影片 <small>'+fmt(list.length)+'</small></button><button id="mFiltered">当前筛选 <small>'+fmt(available.length)+'</small></button></div>'+
- '<p id="mNote"></p><p>点击「固定」保留喜欢的影片，再点「换一批」只更换其他格子。点击「听音」切换声音。多宫格播放不改动单片观看进度。</p>'+
+ '<p id="mNote"></p><p>鼠标移到影片上可标记喜好、固定或切换声音。移到窗口顶部可「换一批」，只更换未固定的影片。多宫格不改动单片观看进度。</p>'+
  '<div class="row"><span class="stretch"></span><button class="primary" id="mOpen">开始随机播放</button></div></div>',true);
  function refresh(){
   const total=filtered?available.length:list.length,n=columns*2;
@@ -81,6 +81,7 @@ web.addEventListener('message',ev=>{
  }
  if(op=='toast'||op=='error')toast(data);
  if(op=='history'){historyMap=data;nav();filter(false)}
+ if(op=='reaction')updateReaction(data)
  if(op=='refresh'){cacheVer++;draw(true)}
  if(op=='progress'){
   $('#progress').hidden=!data;$('#progress').textContent=data+'  ×';$('#progress').title='取消任务';$('#sync').disabled=!!data;
@@ -103,6 +104,14 @@ async function uiTest(){
  info.full=await checkImage('/pic/full/'+encodeURIComponent(results[0].key));
  info.faces=await Promise.all(actors.slice(0,8).map(a=>checkImage('/pic/actor/'+encodeURIComponent(a.name))));
  info.start=results.length;info.tiles=wall.children.length;go('all');info.all=results.length;
+ const saved=state.reactions,key=results[0].key;
+ state.reactions={};updateReaction({key,value:1});go('all',{status:'喜欢'},false);
+ info.reactions=results.length===1&&results[0].key===key&&!!$('.badges .liked');
+ details(results[0]);updateReaction({key,value:-1});
+ info.reactions=info.reactions&&!results.length&&!!$('#movieReaction .disliked');
+ go('all',{status:'不喜欢'},false);info.reactions=info.reactions&&results.length===1;
+ updateReaction({key,value:0});info.reactions=info.reactions&&!results.length;
+ state.reactions=saved;go('all',{},false);
  search.value='MIRD-270';filter();info.found=results.length;details(results[0]);info.files=modal.querySelectorAll('.file').length;closeModal();
  go('actors');info.actorCount=results.length;go('ltx');info.ltx=results.length;go('folders');info.dirs=results.length;go('unknown');info.manual=results.length;
  go('all',{mark:'4K'});info.fourK=results.length;settingsPage();info.settings=!!$('#auto');closeModal();go('wall');

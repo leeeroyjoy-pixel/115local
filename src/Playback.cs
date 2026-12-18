@@ -145,6 +145,56 @@ class Engine : IDisposable
     public bool Flag(string prop) => h != 0 && mpv_get_property(h, prop, 3, out int v) >= 0 && v != 0;
     public void Dispose() { if (h != 0) mpv_terminate_destroy(h); h = 0; }
 }
+sealed class ReactionButtons : StackPanel, IDisposable
+{
+    readonly Library library;
+    readonly Button like, dislike;
+    string key = "";
+    public ReactionButtons(Library library)
+    {
+        this.library = library;
+        Orientation = Orientation.Horizontal;
+        Button Add(string caption, int choice)
+        {
+            var button = new Button {
+                Content = caption, FontSize = 12, Padding = new Thickness(6, 2, 6, 2),
+                BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                Focusable = false, Margin = new Thickness(2, 0, 2, 0)
+            };
+            button.Click += (_, _) => {
+                try { library.ToggleReaction(key, choice); }
+                catch (Microsoft.Data.Sqlite.SqliteException) {
+                    MessageBox.Show("未能保存影片标记，请检查本地片库后重试。", "115 Local");
+                }
+            };
+            Children.Add(button);
+            return button;
+        }
+        like = Add("喜欢", 1);
+        dislike = Add("不喜欢", -1);
+        library.ReactionChanged += Refresh;
+    }
+    public void Bind(Movie movie)
+    {
+        key = movie.key;
+        Refresh(key, library.Reactions.GetValueOrDefault(key));
+    }
+    void Refresh(string changed, int value)
+    {
+        if (key != changed) return;
+        void Paint(Button button, bool selected, Brush accent)
+        {
+            button.Background = selected ? accent : new SolidColorBrush(Color.FromRgb(38, 51, 70));
+            button.Foreground = selected ? Brushes.Black : Brushes.White;
+            button.FontWeight = selected ? FontWeights.Bold : FontWeights.Normal;
+            button.ToolTip = selected ? "再次点击取消标记" : "标记为" + button.Content;
+        }
+        Paint(like, value == 1, Brushes.Turquoise);
+        Paint(dislike, value == -1, Brushes.SandyBrown);
+    }
+    public void Dispose() => library.ReactionChanged -= Refresh;
+}
+
 class Player : Window
 {
     readonly bool selfTest;
@@ -165,12 +215,16 @@ class Player : Window
         DockPanel.SetDock(bar, Dock.Bottom); panel.Children.Add(bar); panel.Children.Add(screen);
         Button Add(string txt, Action a, Dock dock = Dock.Left)
         {
-            var b = new Button { Content = txt, Foreground = Brushes.White, BorderThickness = new Thickness(0), Background = new SolidColorBrush(Color.FromRgb(37, 45, 63)), Margin = new Thickness(3, 10, 3, 10), Padding = new Thickness(9, 2, 9, 2), Focusable = false, Cursor = Cursors.Hand };
+            var b = new Button { Content = txt, Foreground = Brushes.White, BorderThickness = new Thickness(0), Background = new SolidColorBrush(Color.FromRgb(37, 45, 63)), Margin = new Thickness(2, 10, 2, 10), Padding = new Thickness(6, 2, 6, 2), Focusable = false, Cursor = Cursors.Hand };
             DockPanel.SetDock(b, dock); bar.Children.Add(b); b.Click += (_, _) => a(); return b;
         }
         pause = Add("暂停", () => { if (engine?.Flag("eof-reached") == true) { engine.Do("seek", "0", "absolute"); engine.Do("set", "pause", "no"); timer.Start(); } else engine?.Do("cycle", "pause"); });
         Add("−10s", () => engine?.Do("seek", "-10")); Add("+10s", () => engine?.Do("seek", "10"));
         if (seq.Count > 1) Add("下一片", () => { if (current + 1 < seq.Count) _ = Start(current + 1, 0); });
+        var reactions = new ReactionButtons(l) { Margin = new Thickness(4, 10, 4, 10) };
+        reactions.Bind(m);
+        bar.Children.Add(reactions);
+        Closed += (_, _) => reactions.Dispose();
         Add("全屏", Full, Dock.Right);
         Add("字幕", () => { var p = new Microsoft.Win32.OpenFileDialog { Filter = "字幕|*.srt;*.ass;*.vtt;*.ssa" }; if (p.ShowDialog() == true) engine?.Do("sub-add", p.FileName, "select"); }, Dock.Right);
         Add("音量 +", () => engine?.Do("add", "volume", "5"), Dock.Right); Add("音量 −", () => engine?.Do("add", "volume", "-5"), Dock.Right);
@@ -202,7 +256,20 @@ class Player : Window
         if (engine == null || advancing) return;
         var dur = engine.Val("duration"); var sec = engine.Val("time-pos"); ticks++;
         if (selfTest) File.AppendAllText(Paths.Data("player-test.txt"), $"part={current + 1} t={sec} duration={dur} eof={engine.Flag("eof-reached")}\n");
-        if (selfTest && sec > 0 && current == 1) { File.AppendAllText(Paths.Data("player-test.txt"), "PASS"); Close(); return; }
+        if (selfTest && sec > 0)
+        {
+            var bar = (DockPanel)((DockPanel)Content).Children[0];
+            var buttons = bar.Children.OfType<ReactionButtons>().Single();
+            var like = (Button)buttons.Children[0];
+            if (current == 0 && !hasStarted) like.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (current == 1)
+            {
+                bool ok = lib.Reactions.GetValueOrDefault("demo") == 1 &&
+                    like.Background == Brushes.Turquoise && seek.ActualWidth > 60;
+                File.AppendAllText(Paths.Data("player-test.txt"), $"reaction={lib.Reactions.GetValueOrDefault("demo")} seek={seek.ActualWidth} " + (ok ? "PASS" : "FAIL"));
+                Close(); return;
+            }
+        }
         if (dur <= 0) { if (ticks > 60) clock.Text = "无法播放，请尝试重新登录"; return; }
         if (sec > 0) hasStarted = true;
         pause.Content = engine.Flag("pause") ? "播放" : "暂停";

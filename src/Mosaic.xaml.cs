@@ -2,6 +2,8 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Runtime.InteropServices;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -60,6 +62,9 @@ partial class Mosaic : Window
     readonly Queue<Movie> bag = new();
     readonly SemaphoreSlim connect = new(2, 2);
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(75) };
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out System.Drawing.Point position);
     Tile? audible;
     bool disposed, pauseAll, muted;
     int cols;
@@ -78,14 +83,28 @@ partial class Mosaic : Window
         Loaded += (_, _) => {
             ChangeLayout(columns); timer.Start();
             if (testing) _ = CheckPlayback();
+            else if (IsActive) hoverTimer.Start();
         };
+        // mpv owns a child HWND, so WPF MouseEnter/Leave miss moves over the video.
+        hoverTimer.Tick += (_, _) => {
+            if (IsActive && GetCursorPos(out var p))
+                UpdateHover(Viewport.PointFromScreen(new Point(p.X, p.Y)));
+            else HideControls();
+        };
+        if (!testing)
+        {
+            Activated += (_, _) => hoverTimer.Start();
+            Deactivated += (_, _) => { hoverTimer.Stop(); HideControls(); };
+            LocationChanged += (_, _) => HideControls();
+            SizeChanged += (_, _) => HideControls();
+        }
         timer.Tick += (_, _) => {
             foreach (var t in tiles) t.Tick();
             if (hintUntil < DateTime.UtcNow) Hint.Text=DefaultHint;
             Status();
         };
         Closing += (_, _) => {
-            disposed = true; timer.Stop();
+            disposed = true; timer.Stop(); hoverTimer.Stop(); HideControls();
             foreach (var t in tiles) t.Dispose();
         };
         PreviewKeyDown += (_, e) => {
@@ -100,6 +119,23 @@ partial class Mosaic : Window
             }
             e.Handled=true;
         };
+    }
+    void HideControls()
+    {
+        Toolbar.IsOpen = false;
+        foreach (var tile in tiles) tile.ShowControls(false);
+    }
+    void UpdateHover(Point cursor)
+    {
+        if (tiles.Any(t => t.Seeking)) return;
+        if (!new Rect(Viewport.RenderSize).Contains(cursor)) { HideControls(); return; }
+        bool top = cursor.Y < 24 || Toolbar.IsOpen && cursor.Y <= Toolbar.Child.RenderSize.Height;
+        Toolbar.IsOpen = top;
+        foreach (var tile in tiles)
+        {
+            var bounds = new Rect(tile.Box.TranslatePoint(new Point(), Viewport), tile.Box.RenderSize);
+            tile.ShowControls(!top && tile.Item != null && bounds.Contains(cursor));
+        }
     }
     void Tell(string text)
     {
@@ -122,6 +158,7 @@ partial class Mosaic : Window
         if(columns==cols||columns is not(2 or 3 or 4))return;
         int capacity=columns*2;
         if(tiles.Count(t=>t.Locked)>capacity) { Tell("固定的影片超过目标格数，请先解除部分固定。");return; }
+        foreach (var tile in tiles) tile.ShowControls(false);
         // Keep hosts alive and only move their grid coordinates. Never reload a pinned stream.
         for(int i=capacity;i<tiles.Count;i++){
             if(!tiles[i].Locked)continue;
@@ -217,6 +254,9 @@ partial class Mosaic : Window
         readonly TextBlock time = new(){Foreground=Muted,VerticalAlignment=VerticalAlignment.Center,FontSize=11,Margin=new Thickness(6,0,0,0)};
         readonly Slider slider = new(){Minimum=0,Maximum=1,Height=19,IsMoveToPointEnabled=true,Focusable=false,IsEnabled=false};
         readonly Button pause, sound, pin, next, retry;
+        readonly ReactionButtons reactions;
+        readonly Popup controls;
+        public bool Seeking => slider.IsMouseCaptureWithin || (frozen && Mouse.LeftButton == MouseButtonState.Pressed);
         Engine? player;
         Relay? relay;
         CancellationTokenSource? request;
@@ -233,17 +273,25 @@ partial class Mosaic : Window
         public Tile(Mosaic w)
         {
             host=w;
-            var panel=new DockPanel();
-            Box=new Border{Child=panel,Margin=new Thickness(4),BorderThickness=new Thickness(1),BorderBrush=Frame,Background=Base,CornerRadius=new CornerRadius(7),Padding=new Thickness(1)};
-            var footer=new StackPanel{Margin=new Thickness(6,0,6,6)};
-            DockPanel.SetDock(footer,Dock.Bottom);panel.Children.Add(footer);
-            var header=new DockPanel{Margin=new Thickness(8,0,8,0),Height=30};
-            DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);
-            DockPanel.SetDock(time,Dock.Right);header.Children.Add(time);header.Children.Add(Number);header.Children.Add(title);
             var screen=new Grid{Background=Brushes.Black};
-            panel.Children.Add(screen);screen.Children.Add(surface);screen.Children.Add(message);
+            Box=new Border{Child=screen,Margin=new Thickness(4),BorderThickness=new Thickness(1),BorderBrush=Frame,Background=Base,CornerRadius=new CornerRadius(7),Padding=new Thickness(1)};
+            screen.Children.Add(surface);screen.Children.Add(message);
             surface.Visibility=Visibility.Hidden;
-            footer.Children.Add(slider);
+            // Popup has its own HWND. Showing it neither resizes nor reloads the video.
+            var footer=new StackPanel();
+            controls=new Popup {
+                PlacementTarget=screen, Placement=PlacementMode.Relative, StaysOpen=true,
+                Child=new Border { Background=Base, Padding=new Thickness(5,4,5,5), Child=footer }
+            };
+            screen.Children.Add(controls);
+            var header=new DockPanel{Margin=new Thickness(3,0,0,0),Height=26};
+            footer.Children.Add(header);
+            reactions=new ReactionButtons(w.lib);
+            DockPanel.SetDock(reactions,Dock.Right);header.Children.Add(reactions);
+            header.Children.Add(Number);header.Children.Add(title);
+            var progress=new DockPanel{Margin=new Thickness(2,3,3,3)};
+            DockPanel.SetDock(time,Dock.Right);progress.Children.Add(time);progress.Children.Add(slider);
+            footer.Children.Add(progress);
             WireSeek();
             var actions=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Columns=4};
             footer.Children.Add(actions);
@@ -255,8 +303,21 @@ partial class Mosaic : Window
             sound=Action("听音","只播放这一格的声音",()=>host.Listen(this));
             pin=Action("固定","换片时保留这一格",TogglePin);
             next=Action("换片","只更换这一格",()=>host.Replace(this));
-            retry=new Button{Content="重试",HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,68,0,0),Visibility=Visibility.Collapsed};
+            retry=new Button{Content="重试",HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,68,0,96),Visibility=Visibility.Collapsed};
             retry.Click+=(_,_)=>{if(Item!=null)Load(Item);};screen.Children.Add(retry);
+        }
+        public void ShowControls(bool show)
+        {
+            if (show == controls.IsOpen) return;
+            if (show)
+            {
+                var size = controls.PlacementTarget.RenderSize;
+                controls.Width = size.Width;
+                controls.Child.Measure(new Size(size.Width, double.PositiveInfinity));
+                controls.VerticalOffset = Math.Max(0, size.Height - controls.Child.DesiredSize.Height);
+            }
+            else frozen = false;
+            controls.IsOpen = show;
         }
         public void TogglePin()
         {
@@ -295,6 +356,7 @@ partial class Mosaic : Window
         void Show(string text,bool failed=false)
         {
             surface.Visibility=Visibility.Hidden;
+            message.Margin=failed?new Thickness(0,0,0,96):new Thickness(0);
             message.Text=text;message.Foreground=failed?Alert:Muted;
             message.Visibility=Visibility.Visible;retry.Visibility=failed?Visibility.Visible:Visibility.Collapsed;
         }
@@ -303,6 +365,7 @@ partial class Mosaic : Window
             bool pauseOnStart=Item==null?host.pauseAll:Paused;
             Cancel();Generation++;
             Item=m;var f=m.files[0];
+            reactions.Bind(m);
             title.Text=m.code!=""?m.code:f.name;title.ToolTip=f.name;
             time.Text="";slider.Value=0;slider.IsEnabled=false;pin.IsEnabled=pause.IsEnabled=sound.IsEnabled=true;
             Show("准备播放…");Pause(pauseOnStart);
@@ -375,6 +438,6 @@ partial class Mosaic : Window
             }),true);
             slider.LostMouseCapture+=(_,_)=>frozen=false;
         }
-        public void Dispose(){Cancel();player?.Dispose();player=null;}
+        public void Dispose(){ShowControls(false);reactions.Dispose();Cancel();player?.Dispose();player=null;}
     }
 }

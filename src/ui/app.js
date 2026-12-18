@@ -37,6 +37,15 @@ function opts(o){return Object.entries(o).map(([k,v])=>'<option value="'+e(k)+'"
 function toast(s){clearTimeout(timer);$('#toast').hidden=false;$('#toast').textContent=s;timer=setTimeout(()=>$('#toast').hidden=true,3500)}
 function save(){if(!test)post('settings','',JSON.stringify(settings))}
 function fav(k){if(users[k])delete users[k];else users[k]=true;post('user','',JSON.stringify(users));if(mode=='fav')filter(false);else draw(true);nav()}
+function reactionBadge(m){
+ const value=state.reactions[m.key];
+ return value===1?'<span class="pill liked">喜欢</span>':value===-1?'<span class="pill disliked">不喜欢</span>':''
+}
+function updateReaction({key,value}){
+ if(value)state.reactions[key]=value;else delete state.reactions[key];
+ if(selected===key&&$('#movieReaction'))$('#movieReaction').innerHTML=reactionBadge({key});
+ if(['喜欢','不喜欢'].includes(filters.status))filter(false);else draw(true)
+}
 function title(m){return (settings.orig?m.meta?.title:m.meta?.zh)||m.meta?.title||m.files[0].name}
 function progress(m){return m.files.map(f=>({...historyMap[f.id],fid:f.id})).filter(h=>h.at).sort((a,b)=>b.at-a.at)[0]}
 function partial(h){return h&&h.time>2&&h.time<h.duration-5}
@@ -81,7 +90,7 @@ function go(k,f={},push=true,query=''){
 function prev(){if(!modal.hidden)return closeModal();const p=back.pop();if(!p)return;go(p.mode,p.filters,false,p.query);$('#sort').value=p.sort;filter();page.scrollTop=p.y;draw(true)}
 function buildFilters(){
  libraryGenres=Genres.catalogue(list);
- const options={mark:['LTX','4K','8K','60FPS','VR','UC','HDR','RESTORED','无码破解'],year:unique(list.map(x=>x.year)).sort().reverse(),studio:unique(list.map(x=>x.meta?.studio)).sort(byName),actor:actors.map(x=>x.name),folder:dirs.map(x=>x.name),status:['未观看','观看中','已看完','已收藏','多文件','资料冲突']};
+ const options={mark:['LTX','4K','8K','60FPS','VR','UC','HDR','RESTORED','无码破解'],year:unique(list.map(x=>x.year)).sort().reverse(),studio:unique(list.map(x=>x.meta?.studio)).sort(byName),actor:actors.map(x=>x.name),folder:dirs.map(x=>x.name),status:['未观看','观看中','已看完','已收藏','喜欢','不喜欢','多文件','资料冲突']};
  $('#filters').innerHTML=Object.entries(choices).map(([key,n])=>'<select data-filter="'+key+'">'+opts({'':n})+options[key].map(x=>'<option value="'+e(x)+'">'+e(x)+'</option>').join('')+'</select>').join('')+'<button id="clear">清除条件</button>';
  $('#clear').onclick=()=>{filters={};setFilters();search.value='';filter()};setFilters()
 }
@@ -90,7 +99,7 @@ function okay(m){
  if(mode=='wall'&&!m.meta&&!m.custom||mode=='ltx'&&!m.marks.includes('LTX')||mode=='unknown'&&m.meta||mode=='fav'&&!users[m.key]||mode=='watch'&&!partial(progress(m))||mode=='history'&&!last(m))return false;
  const f=filters;
  if(f.year&&m.year!=f.year||f.mark&&!m.marks.includes(f.mark)||f.actor&&!m.cast.includes(f.actor)||f.folder&&!m.folders.includes(f.folder)||f.studio&&m.meta?.studio!=f.studio||f.tag&&!Genres.matches(m.meta?.tags,f.tag))return false;
- return !f.status||({'未观看':!last(m),'观看中':!!partial(progress(m)),'已看完':!!last(m)&&!partial(progress(m)),'已收藏':!!users[m.key],'多文件':m.files.length>1,'资料冲突':m.candidates>1&&!m.meta})[f.status]
+ return !f.status||({'未观看':!last(m),'观看中':!!partial(progress(m)),'已看完':!!last(m)&&!partial(progress(m)),'已收藏':!!users[m.key],'喜欢':state.reactions[m.key]===1,'不喜欢':state.reactions[m.key]===-1,'多文件':m.files.length>1,'资料冲突':m.candidates>1&&!m.meta})[f.status]
 }
 function filter(reset=true){
  const q=search.value.trim().split(/\s+/).map(clean).filter(Boolean),section=sections.find(x=>x[0]==mode),collections=mode=='actors'||mode=='folders';
@@ -132,7 +141,7 @@ function draw(force=false){
    const marks=['LTX','8K','4K','60FPS','VR','HDR','UC'].filter(x=>m.marks.includes(x)).slice(0,2);
    const hst=progress(m),bar=hst?'<i class="bar" style="width:'+Math.min(100,hst.time/hst.duration*100)+'%"></i>':'';
    const count=m.files.length,split=unique(m.files.map(f=>f.part)).length;
-   node.innerHTML=art+'<div class="badges">'+marks.map(x=>'<span class="pill '+(x=='LTX'?'gold':'blue')+'">'+x+'</span>').join('')+'</div>'+(count>1?'<span class="parts">'+(split===count?count+' 分片':count+' 个文件')+'</span>':'')+'<button class="heart '+(users[m.key]?'on':'')+'" title="收藏">'+ic('heart')+'</button><button title="播放" class="quick">'+ic('play')+'</button>'+bar+'</div><div class="foot"><b>'+e(m.code||m.files[0].name.split('.').pop().toUpperCase())+'</b><span>'+e(m.year||gb(m.size))+'</span></div><div class="caption">'+e(title(m))+'</div>';
+   node.innerHTML=art+'<div class="badges">'+reactionBadge(m)+marks.map(x=>'<span class="pill '+(x=='LTX'?'gold':'blue')+'">'+x+'</span>').join('')+'</div>'+(count>1?'<span class="parts">'+(split===count?count+' 分片':count+' 个文件')+'</span>':'')+'<button class="heart '+(users[m.key]?'on':'')+'" title="收藏">'+ic('heart')+'</button><button title="播放" class="quick">'+ic('play')+'</button>'+bar+'</div><div class="foot"><b>'+e(m.code||m.files[0].name.split('.').pop().toUpperCase())+'</b><span>'+e(m.year||gb(m.size))+'</span></div><div class="caption">'+e(title(m))+'</div>';
    node.onclick=ev=>{if(ev.target.closest('.heart'))fav(m.key);else if(ev.target.closest('.quick'))play(m);else details(m)};
   }
   node.onkeydown=ev=>{if(ev.key=='Enter'&&ev.target==node)node.click()};wall.append(node);
@@ -151,7 +160,7 @@ function details(m){
  openModal(head(m.code||'作品详情')+art+'<h2 class="sensitive">'+e(title(m))+'</h2>'+(t.zh&&t.title?'<p class="intro sensitive">'+e(settings.orig?t.zh:t.title)+'</p>':'')+
  '<div class="meta">'+[t.date,t.duration,t.studio,t.label,t.director&&'导演 '+t.director,t.series,gb(m.size)].filter(Boolean).map(e).join('　·　')+'</div>'+
  '<div class="row actions"><button id="now" class="primary">'+ic('play')+(partial(h)?'继续观看 '+clock(h.time):'立即播放')+'</button><button id="save">'+ic('heart')+(users[m.key]?'取消收藏':'收藏')+'</button><button id="begin">从头播放</button></div>'+
- m.marks.map(z=>'<span class="tag">'+e(z)+'</span>').join('')+(t.tags||[]).map(z=>'<button class="tag" title="'+e(Genres.tip(z))+'" data-tag="'+e(z.trim())+'">'+e(Genres.label(z))+'</button>').join('')+
+ '<span id="movieReaction">'+reactionBadge(m)+'</span>'+m.marks.map(z=>'<span class="tag">'+e(z)+'</span>').join('')+(t.tags||[]).map(z=>'<button class="tag" title="'+e(Genres.tip(z))+'" data-tag="'+e(z.trim())+'">'+e(Genres.label(z))+'</button>').join('')+
  (chips?'<h3>演员</h3>'+chips:'')+(t.actors?.length?'<h3>男演员</h3>'+t.actors.map(n=>actorChip(n,'actors')).join(''):'')+
  '<h3>云端文件　<span class="fine">'+m.files.length+' 个</span></h3>'+
  m.files.map(f=>'<div class="file"><button class="primary" data-play="'+f.id+'">'+ic('play')+e(f.part?(/^[0-9]+$/.test(f.part)?'CD'+f.part:f.part):'播放')+'</button><div class="stretch">'+e(f.name)+'<small>'+e(f.path)+'　·　'+gb(f.bytes)+(f.ltx?'　·　LTX':'')+'</small></div><button data-path="'+f.id+'">打开目录</button></div>').join('')+
@@ -178,9 +187,9 @@ function settingsPage(){
  row('重新加载失败图片','清除临时失败标记，重新加载当前页面。',b('retry','重新尝试'))+
  row('本地封面','仅缓存图片，不下载整部视频。',b('openCache','打开缓存'))+
  row('图片缓存上限','打开程序及批量缓存结束后检查容量。','<select id="limit">'+opts({0:'不限制',1:'1 GB',2:'2 GB',5:'5 GB',10:'10 GB',20:'20 GB'})+'</select>')+
- row('本地数据备份','保存片库清单、手动匹配、收藏及进度。',b('backup','备份'))+
+ row('本地数据备份','保存片库清单、手动匹配、收藏、喜好标记及进度。',b('backup','备份'))+
  row('播放历史','仅清除本地的播放时间和进度。',b('clearHistory','清空记录'))+
- '<h3>115 Local　1.7.1</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。LTX 优先，同级别按大小选择。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
+ '<h3>115 Local　1.8.0</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。LTX 优先，同级别按大小选择。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
  $('#limit').value=settings.limit??5;$('#limit').onchange=()=>{settings.limit=+$('#limit').value;save()};
  $('#auto').onclick=()=>{settings.auto=!settings.auto;save();settingsPage()};
  $('#lang').onclick=()=>{settings.orig=!settings.orig;save();draw(true);settingsPage()}

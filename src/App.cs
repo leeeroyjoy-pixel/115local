@@ -26,7 +26,7 @@ partial class MainWindow : Window
     {
         SourceInitialized += (_, _) => { try { int on = 1; DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, 20, ref on, 4); } catch { } };
         verify = test;
-        Title = "115 Local   ·   私人电影库   ·   1.7.1"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
+        Title = "115 Local   ·   私人电影库   ·   1.8.0"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
         var area = SystemParameters.WorkArea; Width = Math.Min(Width, area.Width * 0.94); Height = Math.Min(Height, area.Height * 0.94);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(13, 16, 24)); Content = view;
@@ -75,6 +75,7 @@ partial class MainWindow : Window
             finally { try { hold.Complete(); } catch { } }
         };
         await loading; ready = true; InitCloud(); InitFeeds(); _ = Task.Run(LimitCache);
+        library.ReactionChanged += (key, value) => Send("reaction", new { key, value });
         Core.WebMessageReceived += async (_, e) =>
         {
             if (!ready || !e.Source.StartsWith(origin + "/index.html")) return;
@@ -92,7 +93,7 @@ partial class MainWindow : Window
     void Snapshot()
     {
         var list = library.all.Values;
-        Send("data", new { list, uiLanguage = System.Globalization.CultureInfo.CurrentUICulture.Name, profile = library.Get("wikiProfile") ?? "{}", settings = library.Get("settings") ?? "{}", user = library.Get("user") ?? "{}", history = library.Get("history") ?? "{}", signed = Drive.Signed, device = library.Get("login-device") ?? "linux", date = library.Status, total = library.videos.Count });
+        Send("data", new { list, reactions = library.Reactions, uiLanguage = System.Globalization.CultureInfo.CurrentUICulture.Name, profile = library.Get("wikiProfile") ?? "{}", settings = library.Get("settings") ?? "{}", user = library.Get("user") ?? "{}", history = library.Get("history") ?? "{}", signed = Drive.Signed, device = library.Get("login-device") ?? "linux", date = library.Status, total = library.videos.Count });
     }
     void LimitCache()
     {
@@ -290,12 +291,14 @@ class App : Application
         if (args.Contains("--player-test"))
         {
             var lib = new Library(); lib.Load();
+            lib.Exec("CREATE TEMP TABLE prefs(k text primary key,v text)");
             var movie = new Movie { key = "demo", code = "DEMO-001", files = [
                 new Video { id = "1", name = "DEMO-001-CD1.mp4", part = "1" },
                 new Video { id = "2", name = "DEMO-001-CD2.mp4", part = "2" }
             ] };
             File.WriteAllText(Paths.Data("player-test.txt"), "");
             var window = new Player(lib, movie, movie.files[0].id, 0, (_, _, _) => { }, true);
+            window.Width = window.MinWidth;
             var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
             timeout.Tick += (_, _) => window.Close(); timeout.Start();
             return a.Run(window);
