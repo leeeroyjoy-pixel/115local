@@ -84,6 +84,7 @@ static class Codes
 class Library
 {
     readonly SqliteConnection db;
+    readonly bool hasSupplement;
     public Dictionary<string, Movie> all = new();
     public List<Video> videos = [];
     public Dictionary<string, string> makers = Paths.Json<Dictionary<string, string>>("makers.json");
@@ -91,6 +92,16 @@ class Library
     {
         db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Paths.Data("library.db"), Pooling = false }.ToString()); db.Open();
         Exec("PRAGMA journal_mode=WAL;PRAGMA busy_timeout=5000;CREATE TABLE IF NOT EXISTS prefs(k text primary key,v text);CREATE TABLE IF NOT EXISTS updates(k text primary key,doc text);ATTACH DATABASE $a AS ref", Paths.Data("catalog.db"));
+        var wiki = Paths.Data("wiki.db");
+        if (File.Exists(wiki))
+        {
+            try
+            {
+                Exec("ATTACH DATABASE $a AS wiki", wiki);
+                hasSupplement = Scalar("select 1 from wiki.sqlite_master where type='table' and name=$a", "supplement") != null;
+            }
+            catch (SqliteException e) { Paths.Log($"Wiki supplement unavailable ({e.SqliteErrorCode})"); }
+        }
         if (Get("snapshot") == null) Set("snapshot", Paths.Read("seed.json"));
     }
     SqliteCommand Cmd(string sql, params object[] vals)
@@ -134,7 +145,13 @@ class Library
         {
             using var cmd = Cmd("select doc from ref.works where id in (select id from ref.codes where k=$a) limit 15", k);
             using (var rd = cmd.ExecuteReader()) while (rd.Read()) list.Add(JsonSerializer.Deserialize<Meta>(rd.GetString(0))!);
-            if (list.Count == 0 && Scalar("select doc from updates where k=$a", k) is string more) list.Add(JsonSerializer.Deserialize<Meta>(more)!);
+            // Leave ambiguous main catalogue matches for manual selection.
+            if (list.Count == 0)
+            {
+                var doc = hasSupplement ? Scalar("select doc from wiki.supplement where k=$a", k) : null;
+                doc ??= Scalar("select doc from updates where k=$a", k);
+                if (doc is string more) list.Add(JsonSerializer.Deserialize<Meta>(more)!);
+            }
         }
         return list;
     }

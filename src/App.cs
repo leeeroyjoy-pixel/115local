@@ -327,6 +327,8 @@ class App : Application
         var report = Paths.Data("test.txt"); File.WriteAllText(report, "");
         void Print(string s) => File.AppendAllText(report, s + "\n");
         Print($"video {l.videos.Count}, cards {list.Count}, coded {list.Count(x => x.code.Length > 0)}, matched {list.Count(x => x.meta != null)}, translated {list.Count(x => x.meta?.zh.Length > 0)}, LTX {list.Count(x => x.files.Any(y => y.ltx > 0))}, time {sw.ElapsedMilliseconds}");
+        var wall = list.Where(x => x.meta != null || x.custom).ToArray();
+        Print($"wall={wall.Length} files={wall.Sum(x => x.files.Count)}");
         var m = l.all["MIRD-270"]; Print("split=" + string.Join(",", m.Lineup(m.files[0].id).Select(x => x.part)));
         if (m.Lineup(m.files[0].id).Count != 2 || l.all["TEK-073"].files[0].ltx == 0 || l.videos.Count != list.Sum(x => x.files.Count)) throw new InvalidDataException();
         if (!online) return;
