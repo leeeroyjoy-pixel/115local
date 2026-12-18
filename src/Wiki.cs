@@ -217,6 +217,9 @@ partial class Wiki
         var wiki = new Wiki();
         var q = new WikiQuery("", "", "", "", "");
         var first = wiki.Read(library.all, q, 1);
+        // Check the linked library entries, since several movie keys can share one Wiki ID.
+        if (wiki.owned.Values.Any(key => library.all[key].meta == null))
+            throw new Exception("Wiki owned a work without matching movie wall metadata");
         var top = wiki.GenreChoices.Take(2).ToArray();
         string selected = JsonSerializer.Serialize(top.Select(t => t.name));
         var any = wiki.Read(library.all, q with { genres = selected }, 1);
