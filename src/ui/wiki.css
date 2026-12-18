@@ -32,3 +32,10 @@ body.wikiOpen #nav .active{background:none;color:#afb7c6;font-weight:400}
 #wkTasks{height:28px;padding:0 6px}
 #wkFile:not(:empty),.wkActions>.row{margin-bottom:6px!important}
 @media(max-width:1160px){#wiki{padding-left:21px;padding-right:21px}#wkSize{display:none}#wkStats{font-size:12px}}
+
+#wiki #wkBatch{white-space:nowrap;background:#9aceff;color:#10253a;border-color:transparent;font-weight:600}
+#wiki #wkBatch:hover:enabled{background:#c1e2ff}
+#wkReport{display:flex;gap:10px;align-items:center;margin-top:14px;padding:10px 12px;border-radius:10px;background:#70b5fd1a;border:1px solid #70b5fd40;font-size:13px;line-height:1.7}
+#wkReport>div{flex:1;overflow-wrap:anywhere}
+#wkReport button{font-size:13px;height:32px}
+#wkReport[hidden]{display:none}

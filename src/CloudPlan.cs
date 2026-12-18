@@ -20,6 +20,7 @@ class PlanRow
     public bool locked { get; set; }
     public long size { get; set; }
     public bool cover { get; set; }
+    public int workId;
     public Incoming? input;
     public Movie? movie;
     public string retry = "";
@@ -79,6 +80,15 @@ class CloudPlan
         var b = ip.GetAddressBytes();
         return b.Length != 4 || b[0] is 0 or 10 or 127 || b[0] >= 224 || b[0] == 169 && b[1] == 254 || b[0] == 192 && b[1] == 168 || b[0] == 172 && b[1] >= 16 && b[1] <= 31;
     }
+    internal static Video ParseVideo(string title)
+    {
+        // Keep suffixes such as .CD1 when no real extension was supplied.
+        var v = new Video { name = Regex.Replace(title, @"(?i)\.(mp4|mkv|avi|ts|wmv|mov|iso|m4v|webm|torrent)$", "") + ".mp4" }; Codes.Parse(v);
+        return v;
+    }
+    internal static string VideoPart(Video v, Movie? movie) =>
+        Codes.Part(v.tail, movie?.files.Any(f => Regex.IsMatch(f.part, "^[A-E]$")) == true || Regex.IsMatch(v.tail, @"^[-_]?[ABDE](?![A-Z0-9])"));
+
     public CloudPlan(Library lib, string text, IEnumerable<CloudItem> existing, HashSet<string> recent, List<Draft>? staged = null)
     {
         if (text.Length > 4194304) throw new Exception("文本超过 4 MB，请分批导入");
@@ -114,8 +124,7 @@ class CloudPlan
                 row.note = "此前失败，可重试";
                 if (prior.restart && Regex.IsMatch(prior.hash, "^[a-fA-F0-9]{32,64}$")) row.retry = prior.hash;
             }
-            // Keep suffixes such as .CD1 when no real extension was supplied.
-            var v = new Video { name = Regex.Replace(row.title, @"(?i)\.(mp4|mkv|avi|ts|wmv|mov|iso|m4v|webm|torrent)$", "") + ".mp4" }; Codes.Parse(v);
+            var v = ParseVideo(row.title);
             if (draft != null && draft.code != "")
             {
                 if (v.code != "" && Codes.Key(v.code) != Codes.Key(draft.code))
@@ -128,7 +137,7 @@ class CloudPlan
             row.chosen = true;
             if (v.code == "") { if (row.note == "") row.note = "无可识别番号"; continue; }
             lib.all.TryGetValue(v.code, out var movie);
-            row.part = Codes.Part(v.tail, movie?.files.Any(f => Regex.IsMatch(f.part, "^[A-E]$")) == true || Regex.IsMatch(v.tail, @"^[-_]?[ABDE](?![A-Z0-9])"));
+            row.part = VideoPart(v, movie);
             var meta = movie?.meta;
             if (meta == null) { var matches = lib.Find(v.code); if (matches.Count == 1) meta = matches[0]; }
             if (meta != null)

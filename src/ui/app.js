@@ -180,7 +180,7 @@ function settingsPage(){
  row('图片缓存上限','打开程序及批量缓存结束后检查容量。','<select id="limit">'+opts({0:'不限制',1:'1 GB',2:'2 GB',5:'5 GB',10:'10 GB',20:'20 GB'})+'</select>')+
  row('本地数据备份','保存片库清单、手动匹配、收藏及进度。',b('backup','备份'))+
  row('播放历史','仅清除本地的播放时间和进度。',b('clearHistory','清空记录'))+
- '<h3>115 Local　1.7.1</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。LTX 优先，同级别按大小选择。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
+ '<h3>115 Local　1.8.0</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。LTX 优先，同级别按大小选择。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
  $('#limit').value=settings.limit??5;$('#limit').onchange=()=>{settings.limit=+$('#limit').value;save()};
  $('#auto').onclick=()=>{settings.auto=!settings.auto;save();settingsPage()};
  $('#lang').onclick=()=>{settings.orig=!settings.orig;save();draw(true);settingsPage()}

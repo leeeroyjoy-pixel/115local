@@ -183,11 +183,17 @@ static partial class Drive
     }
     public static async Task CheckDestination(Library lib, Destination folder, CancellationToken ct)
     {
+        if ((await ResolveDestination(lib, folder.id, ct)).path != folder.path) throw new Exception("目标目录有变化，请重新选择");
+    }
+    public static async Task<Destination> ResolveDestination(Library lib, string id, CancellationToken ct)
+    {
         if (lib.Get("account") == null) throw new Exception("请先同步一次片库，再添加任务");
-        if (!Regex.IsMatch(folder.id, @"^\d+$")) throw new Exception("目录 ID 无效");
-        if (folder.id == "0") return;
-        var d = (await Query(Web + "category/get?cid=" + folder.id, Current(lib), cancel: ct)).json;
+        if (!Regex.IsMatch(id, @"^\d+$")) throw new Exception("目录 ID 无效");
+        if (id == "0") return new("0", "/");
+        var d = (await Query(Web + "category/get?cid=" + id, Current(lib), cancel: ct)).json;
         var current = "/" + string.Join("/", d.GetProperty("paths").EnumerateArray().Where(z => z.S("file_id") != "0").Select(z => z.S("file_name")).Append(d.S("file_name")));
-        if (d.S("sha1") != "" || current != folder.path) throw new Exception("目标目录有变化，请重新选择");
+        if (d.S("sha1") != "" || d.S("file_name") == "" || (d.S("file_id") != "" && d.S("file_id") != id))
+            throw new Exception("目标目录已失效，请在云下载中重新选择");
+        return new(id, current);
     }
 }
