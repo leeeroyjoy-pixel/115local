@@ -5,6 +5,58 @@ using HtmlAgilityPack;
 namespace Local115;
 partial class LiveStore
 {
+    static async Task ArchiveTest(string folder)
+    {
+        const string index = """
+            <option value='https://avdanyuwiki.com/2020/02/'>Feb</option>
+            <option value="/2020/03/">Mar</option><option value='/2020/03/'>Mar</option>
+            <option value='https://example.org/2021/01/'>Unrelated</option>
+            """;
+        static string Page(int n) => $"<article id='post-{n}'><h2>Test</h2><p>品番：TEST-{n}<br>出演：Test</p></article>";
+        List<string> calls = [];
+        Task<string> Fixture(string url, CancellationToken ct)
+        {
+            calls.Add(url);
+            return Task.FromResult(url switch
+            {
+                ArchiveRoot => index,
+                ArchiveRoot + "2020/03/" => Page(301) + "<a href='https://avdanyuwiki.com/2020/03/page/2/'>2</a>",
+                ArchiveRoot + "2020/03/page/2/" => Page(302),
+                ArchiveRoot + "2020/02/" => Page(303),
+                _ => throw new Exception("Unexpected origin")
+            });
+        }
+        using (var db = new LiveStore(folder))
+        {
+            db.Put("archiveMode","pending");
+            await db.ArchiveBatch(_ => {}, default, 1, Fixture);
+            if (db.Checkpoint()?.Page != 2 || db.Find("test301") <= 0 || calls.Count != 2) throw new Exception("First page");
+            db.PauseArchive();
+        }
+        using var resumed = new LiveStore(folder);
+        if (resumed.Pending) throw new Exception("Persistent pause");
+        resumed.Put("archiveMode", "pending");
+        using var cancel = new CancellationTokenSource();
+        try
+        {
+            await resumed.ArchiveBatch(_ => {}, cancel.Token, 1, (_,_) => { cancel.Cancel(); return Task.FromResult(Page(302)); });
+            throw new Exception("Cancellation ignored");
+        }
+        catch (OperationCanceledException) { }
+        try
+        {
+            await resumed.ArchiveBatch(_ => {}, default, 1, (_,_) => Task.FromResult(Page(301)));
+            throw new Exception("Duplicate page accepted");
+        }
+        catch (Exception e) when (e.Message.Contains("归档内容重复")) { }
+        if (resumed.Checkpoint()?.Page != 2 || resumed.Find("test302") != 0) throw new Exception("Checkpoint advanced");
+        await resumed.ArchiveBatch(_ => {}, default, 8, Fixture);
+        await resumed.ArchiveBatch(_ => {}, default, 8, Fixture);
+        if (calls.Count != 4 || !calls[2].EndsWith("/page/2/") || resumed.State("archiveMode") != "done" ||
+            resumed.Find("test302") <= 0 || resumed.Find("test303") <= 0 || resumed.Checkpoint()?.Index != 2)
+            throw new Exception("Archive resume or completion");
+    }
+
     public static int OfflineTest()
     {
         var folder = Path.Combine(Paths.Root, "build", "isolated-verify");
@@ -42,7 +94,8 @@ partial class LiveStore
             var del = JsonSerializer.Serialize(new { items = Array.Empty<string>(), deleted = new[] { new { link } } });
             d.Pool(del, default); d.Pool(pool, default);
             if (d.Num("select available from listing") != 0 || d.Num("select count(*) from resources") != 0) throw new Exception("retired link");
-            File.WriteAllText(report, "PASS: post parsing, supplement promotion, repeat merge, title retention, rollback, resource removal"); return 0;
+            ArchiveTest(folder).GetAwaiter().GetResult();
+            File.WriteAllText(report, "PASS: archive discovery, resume, pause, cancellation, duplicate pages, completion, post parsing, supplement promotion, repeat merge, title retention, rollback, resource removal"); return 0;
         }
         catch (Exception e) { File.WriteAllText(report, e.Message + " " + e.StackTrace); return 1; }
     }

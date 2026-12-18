@@ -100,7 +100,7 @@ partial class Mosaic : Window
         }
         timer.Tick += (_, _) => {
             foreach (var t in tiles) t.Tick();
-            if (hintUntil < DateTime.UtcNow) Hint.Text=DefaultHint;
+            if (hintUntil < DateTime.UtcNow && Hint.Text!=DefaultHint) Hint.Text=DefaultHint;
             Status();
         };
         Closing += (_, _) => {
@@ -141,10 +141,14 @@ partial class Mosaic : Window
     {
         Hint.Text=text; hintUntil=DateTime.UtcNow.AddSeconds(5);
     }
+    (int,int,int,bool,int,bool)? lastStatus;
     void Status()
     {
         int count=tiles.Count(t=>t.Locked), n=tiles.Count(t=>t.Item!=null);
         int playing=tiles.Count(t=>t.Ready&&!t.Paused);
+        var state=(playing,n,count,muted,audible == null ? -1 : tiles.IndexOf(audible),pauseAll);
+        if (lastStatus==state) return;
+        lastStatus=state;
         Stats.Text=$"正在播放 {playing} / {n}    ·    已固定 {count}    ·    "+(muted||audible==null?"已静音":$"声音  {tiles.IndexOf(audible)+1:00}");
         Shuffle.IsEnabled=tiles.Any(t=>!t.Locked&&t.Item!=null)&&pool.Length>n;
         if (count==n && n>0) Shuffle.ToolTip="请先解除至少一格固定";
@@ -318,6 +322,7 @@ partial class Mosaic : Window
             }
             else frozen = false;
             controls.IsOpen = show;
+            if (show && Ready) Tick();
         }
         public void TogglePin()
         {
@@ -408,7 +413,6 @@ partial class Mosaic : Window
         public void Tick()
         {
             if(!loaded||player==null)return;
-            var duration=player.Val("duration");var pos=Position;
             if(Ready && player.Flag("idle-active")){
                 Cancel();Show("播放中断，请重试或换片",true);return;
             }
@@ -421,6 +425,8 @@ partial class Mosaic : Window
                 }
                 Ready=true;message.Visibility=Visibility.Collapsed;surface.Visibility=Visibility.Visible;
             }
+            if (!controls.IsOpen) return;
+            var duration=player.Val("duration");var pos=Position;
             slider.IsEnabled=duration>0;
             if(!slider.IsMouseCaptureWithin&&!frozen){
                 slider.Maximum=Math.Max(1,duration);slider.Value=Math.Max(0,pos);

@@ -33,6 +33,9 @@ partial class LiveStore : IDisposable
     public void Put(string key, string value) => Exec("insert or replace into syncState values($p0,$p1)", key, value);
     public object Status() => new
     {
+        archive = State("archiveMode") == "bundled" ? "内置资料已就绪 · 121,118 部作品" : Checkpoint()?.Label ?? "尚未读取月份",
+        archiveMode = State("archiveMode"),
+        archiveError = State("archiveError"),
         works = State("works"),
         pool = State("pool"),
         translate = State("translate"),
@@ -115,7 +118,7 @@ partial class LiveStore : IDisposable
     }
     int Extra(string k) => Num("select id from supplement where k=$p0", k);
     record Post(string post, Meta meta);
-    string Merge(IEnumerable<Post> posts, string month, CancellationToken ct) => Atomic(() =>
+    string Merge(IEnumerable<Post> posts, string month, CancellationToken ct, Action? checkpoint = null) => Atomic(() =>
     {
         int added = 0, filled = 0, conflicts = 0;
         int next = Num("select max(id) from ref.works where id<1000000000") + 1;
@@ -163,6 +166,8 @@ partial class LiveStore : IDisposable
             else id = next++;
             m.mid = id; Index(m, false, month); Exec("insert into posts values($p0,$p1)", row.post, id); added++;
         }
+        ct.ThrowIfCancellationRequested();
+        checkpoint?.Invoke();
         return $"{month} · 新增 {added}，补全 {filled}，跳过冲突 {conflicts}";
     });
 }

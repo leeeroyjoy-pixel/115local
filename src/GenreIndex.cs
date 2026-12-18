@@ -44,7 +44,8 @@ sealed class GenreIndex
         {
             int id = rd.GetInt32(0);
             using var doc = JsonDocument.Parse(rd.GetString(1));
-            foreach (var t in doc.RootElement.GetProperty("tags").EnumerateArray())
+            if (!doc.RootElement.TryGetProperty("tags", out var tags) || tags.ValueKind != JsonValueKind.Array) continue;
+            foreach (var t in tags.EnumerateArray())
             {
                 string name = t.GetString()?.Trim() ?? "";
                 if (name == "") continue;

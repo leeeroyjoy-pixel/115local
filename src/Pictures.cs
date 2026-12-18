@@ -16,10 +16,30 @@ static class Pictures
     static readonly SemaphoreSlim preview = new(2);
     static DateTime pause;
     public static bool Cloud(Movie m) => m.meta == null && m.covers.Length > 0;
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<byte[]?>> jobs = new();
+    sealed record Downloaded(byte[] Full, byte[] Thumb);
+    static readonly Dictionary<string,Task<Downloaded?>> jobs = [];
+    // Cache compressed thumbnails only. Custom artwork always uses the current file.
+    const int MemoryLimit = 8 * 1024 * 1024;
+    static readonly Dictionary<string,byte[]> thumbnails = [];
+    static readonly Queue<string> insertionOrder = [];
+    static int buffered;
+    static byte[] Remember(string path, byte[] data)
+    {
+        if (data.Length > MemoryLimit) return data;
+        lock (thumbnails)
+        {
+            if (thumbnails.ContainsKey(path)) return data;
+            while (buffered + data.Length > MemoryLimit)
+                if (thumbnails.Remove(insertionOrder.Dequeue(), out var removed)) buffered -= removed.Length;
+            thumbnails.Add(path, data);
+            insertionOrder.Enqueue(path);
+            buffered += data.Length;
+        }
+        return data;
+    }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> failed = new();
     public static string Hash(string x) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(x)))[..32];
-    public static string Custom(string key) => Paths.Data("covers/" + Hash(key) + ".jpg");
+    public static string Custom(string key) => Path.Combine(Paths.Data("covers"), Hash(key) + ".jpg");
     public static string ImagePath(Movie m, bool small) => Paths.Cache((small ? "thumb/" : "full/") + Hash(m.key + "|" + m.meta?.mid + "|" + m.covers.FirstOrDefault()) + ".jpg");
     static bool Allowed(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.IsDefaultPort && u.Host is "static.115.com" or "pics.dmm.co.jp" or "pics.dmm.com" or "image.mgstage.com" or "www.mgstage.com";
     public static byte[] Shrink(byte[] raw, int size)
@@ -33,21 +53,39 @@ static class Pictures
     }
     public static async Task<byte[]?> Get(Movie m, bool small = true)
     {
-        if (m.custom && File.Exists(Custom(m.key))) return await File.ReadAllBytesAsync(Custom(m.key));
+        if (m.custom)
+        {
+            var custom = Custom(m.key);
+            if (File.Exists(custom)) return await File.ReadAllBytesAsync(custom);
+        }
         var path = ImagePath(m, small);
-        if (File.Exists(path)) return await File.ReadAllBytesAsync(path);
+        if (small) lock (thumbnails) if (thumbnails.TryGetValue(path, out var bytes)) return bytes;
+        if (File.Exists(path))
+        {
+            var data = await File.ReadAllBytesAsync(path);
+            return small ? Remember(path, data) : data;
+        }
         if (m.covers.Length == 0 || failed.TryGetValue(path, out var until) && until > DateTime.UtcNow) return null;
         if (Cloud(m) && pause > DateTime.UtcNow) return null;
-        var task = jobs.GetOrAdd(ImagePath(m, false), _ => Download(m));
-        try { await task; return File.Exists(path) ? await File.ReadAllBytesAsync(path) : null; }
-        finally { jobs.TryRemove(ImagePath(m, false), out _); }
+        var big = small ? ImagePath(m, false) : path;
+        Task<Downloaded?> job;
+        lock (jobs)
+        {
+            if (!jobs.TryGetValue(big, out job!))
+                jobs[big] = job = Download(m, big, small ? path : ImagePath(m, true));
+        }
+        try
+        {
+            if (await job is { } result) return small ? Remember(path, result.Thumb) : result.Full;
+            return File.Exists(path) ? await File.ReadAllBytesAsync(path) : null;
+        }
+        finally { lock (jobs) if (jobs.GetValueOrDefault(big) == job) jobs.Remove(big); }
     }
-    static async Task<byte[]?> Download(Movie m)
+    static async Task<Downloaded?> Download(Movie m, string big, string thumb)
     {
         var limit = Cloud(m) ? preview : gate; await limit.WaitAsync();
         try
         {
-            string big = ImagePath(m, false), thumb = ImagePath(m, true);
             if (File.Exists(big) && File.Exists(thumb)) return null;
             foreach (string url in m.covers.Where(Allowed))
             {
@@ -66,7 +104,7 @@ static class Pictures
                     {
                         var tmp = file + ".tmp"; await File.WriteAllBytesAsync(tmp, bytes); File.Move(tmp, file, true);
                     }
-                    return raw;
+                    return new(raw, mini);
                 }
                 catch (HttpRequestException failure)
                 {
@@ -78,13 +116,19 @@ static class Pictures
         }
         finally { limit.Release(); }
     }
-    public static void Retry() { failed.Clear(); pause = default; }
+    static void ClearMemory()
+    {
+        lock (thumbnails) { thumbnails.Clear(); insertionOrder.Clear(); buffered = 0; }
+    }
+    public static void Retry() { ClearMemory(); failed.Clear(); pause = default; }
     public static void Trim(int gb)
     {
         if (gb <= 0) return;
-        var files = new DirectoryInfo(Paths.Cache("full")).GetFiles("*.jpg").OrderBy(x => x.LastWriteTimeUtc).ToList();
+        var files = new DirectoryInfo(Paths.Cache("full")).GetFiles("*.jpg");
         long bytes = files.Sum(x => x.Length) + new DirectoryInfo(Paths.Cache("thumb")).GetFiles("*.jpg").Sum(x => x.Length);
-        foreach (var f in files)
+        if (bytes <= gb * 1073741824L) return;
+        ClearMemory();
+        foreach (var f in files.OrderBy(x => x.LastWriteTimeUtc))
         {
             if (bytes <= gb * 1073741824L) break;
             var t = new FileInfo(Paths.Cache("thumb/" + f.Name));

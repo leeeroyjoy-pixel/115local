@@ -11,7 +11,7 @@ partial class LiveStore
     static async Task<string> Fetch(string url, CancellationToken ct)
     {
         using var r = await client.GetAsync(url, ct);
-        if (!r.IsSuccessStatusCode) throw new Exception($"资料源返回 HTTP {(int)r.StatusCode}");
+        if (!r.IsSuccessStatusCode) throw new HttpRequestException($"资料源返回 HTTP {(int)r.StatusCode}", null, r.StatusCode);
         return await r.Content.ReadAsStringAsync(ct);
     }
     static string Plain(string html) => WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]*>", " ")).Trim();
@@ -70,7 +70,7 @@ partial class LiveStore
         {
             progress($"作品 {ym}{person} · 第 {i} / {pages} 页");
             string html = await Fetch((i == 1 ? home : home + "page/" + i + "/") + suffix, ct);
-            if (i == 1) foreach (Match m in Regex.Matches(html, Regex.Escape(home) + @"page/(\d+)/")) pages = Math.Max(pages, Math.Min(200, int.Parse(m.Groups[1].Value)));
+            if (i == 1) pages = PageCount(html, home);
             var doc = new HtmlDocument(); doc.LoadHtml(html);
             var articles = doc.DocumentNode.SelectNodes("//article") ?? throw new Exception("作品页面无法解析");
             int prev = posts.Count; bool allKnown = true;

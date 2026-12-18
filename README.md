@@ -2,6 +2,10 @@
 
 Windows x64 个人影音库客户端。用 115 账号同步网盘文件，按电影墙浏览作品，核对 Wiki 的拥有状态，管理云下载和云端整理。
 
+## 片库性能与轻量版（1.9.0）
+
+电影墙分批匹配主库、LTX 补充库和本地更新。单条资料修改、封面及播放进度采用增量消息。Wiki 翻页和跨页云下载保留原筛选顺序。标准版包含 .NET 8 桌面运行时，轻量版需要系统已安装 x64 版本的 .NET 8 桌面运行时。已有标准版请使用标准版升级。
+
 ## 影片喜好与悬停控制（1.8.0）
 
 单片播放时可在底栏标记「喜欢」或「不喜欢」，再点一次取消。标记按作品保存在本机，与收藏相互独立。在「全部作品 → 筛选 → 观看状态」可按喜好找片。
@@ -22,9 +26,11 @@ Windows x64 个人影音库客户端。用 115 账号同步网盘文件，按电
 
 ## 下载安装
 
-**[下载 Windows x64 安装包 1.8.0](https://github.com/leeeroyjoy-pixel/115local/releases/download/v1.8.0/115Local-1.8.0-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/leeeroyjoy-pixel/115local/releases/tag/v1.8.0)
+[Windows x64 安装包及校验值](https://github.com/leeeroyjoy-pixel/115local/releases)
 
-安装包已包含 .NET 8，首次启动前自动创建空片库。安装向导默认联网下载并校验可选的 libmpv 播放组件，可稍后重跑安装包补装。需安装 Microsoft Edge WebView2 运行时。安装程序未做代码签名。
+安装包内置 121,118 条作品资料，安装时自动解压并建立检索索引。登录并同步 115 后即可在本机匹配。个人文件清单、登录信息、观看记录和下载链接均不随安装包分发。
+
+升级会合并缺少的历史作品，保留已有片库和个人标记。日常在「Wiki → 更新中心」更新近期作品、LTX 资源和翻译。默认不会逐月重新抓取历史资料，只有手动核对才会启动全量扫描。
 
 打开程序后在左下角登录 115，点击「同步片库」，再到 Wiki 的「更新中心」按需获取作品资料。安装版和已有便携版使用各自的片库，卸载不会删除安装目录中的个人数据。
 
@@ -43,17 +49,36 @@ Windows x64 个人影音库客户端。用 115 账号同步网盘文件，按电
 
 ```powershell
 .\build.ps1
-$init = Start-Process .\release\115Local.exe -ArgumentList '--init-empty' -Wait -PassThru -WindowStyle Hidden
+$init = Start-Process .\release\115Local.exe -ArgumentList '--install-base packaging\base' -Wait -PassThru -WindowStyle Hidden
 $init.ExitCode
 ```
 
-首次初始化返回 0 表示已创建并验证空片库。已有数据时返回 2 并跳过，其他错误可查看 `logs/client.log`。初始化仅需执行一次。双击 `release\115Local.exe` 打开客户端，选择「115 登录」扫码，再点击「同步片库」。新片库不含作品资料，可在 Wiki 的「更新中心」选取月份导入。
+首次初始化返回 0 表示已安装内置资料。已有旧库时会合并，同版重复安装则保留数据。错误可查看 `logs/client.log`。初始化仅需执行一次。双击 `release\115Local.exe` 打开客户端，选择「115 登录」扫码，再点击「同步片库」。源码调试使用 --init-empty 时仍可联网抓取历史资料。发布版使用 --install-base 加载内置资料。
 
 保留项目根目录和 `release` 的目录层级。程序会在 `release` 的上一级读写本地数据。历史资料导入脚本位于 `tools`，日常运行无需 Python、MCP 或 115-Desktop。
 
-## 验证
+## 资料打包与验证
+
+代码仓库将主资料库分成 `catalog.pack.001` 和 `catalog.pack.002`。运行安装包构建脚本时自动合并并校验。安装程序内嵌 `packaging/base/catalog.pack` 和 `wiki.pack`。应用和打包脚本都按 `src/base.json` 核验 SHA-256。需要更换资料时，先审核可分发的干净资料源，使用 Python 3.11 及以上运行 `python packaging/build-base.py <资料目录>`。脚本只导出指定表，数据库索引由客户端在安装时建立。资料目录需要包含 makers.json 与 wiki14 下的两份数据库。换版时同步更新版本标记、条目数和测试断言。
+
+可运行 `python tests/bundle.py release` 验证损坏包拒绝、旧库 ID 冲突、个人标记保留和重复安装。测试使用独立临时目录。
+
 
 如需自行打包，使用 PowerShell 7 运行 `.\packaging\build-installer.ps1 -TestDesktop`。构建会下载并校验便携编译器，创建隔离的测试安装，检查空片库、桌面界面、离线播放和重装。安装包和校验文件输出至 `dist/`。
+
+添加 '-Lite' 可构建轻量版。离线测试可指定 -TestPlayer 参数指向已知可用的本地 libmpv-2.dll，仅复制到隔离安装目录。默认验证流程仍会联网下载并校验播放器。
+
+### 性能对比
+
+在具有原始测试种子和 Wiki 数据库的本地工作区运行以下命令。脚本只复制 seed.json、makers.json 和两份资料库到独立的 build 子目录，不复制登录凭据和个人播放历史。每次运行会保留测试数据和编译产物，请勿公开分享该目录。
+
+```powershell
+.\tests\compare.ps1 -Baseline 771c1bb -Runs 10
+# 使用上一步输出的 Scratch directory 路径
+.\tests\compare-wall.ps1 -Lab 'build\compare-...' -Runs 5
+```
+
+第一项比较完整卡片、封面地址、Wiki 页、候选下载顺序、手动匹配和 NFO，并交替测量片库加载。第二项在隐藏的 WebView2 测试模式下测量进程启动至电影墙首次绘制回调、五次筛选耗时，验证增量更新。此模式不计入在线图片加载。
 
 在空片库初始化完成后，可运行两个无需真实网盘写入的测试。
 
@@ -68,7 +93,7 @@ foreach ($flag in '--tidy-test','--offline-feed-test') {
 
 ## 数据与隐私
 
-仓库不附带用户登录信息、网盘清单、影片、参考数据库、封面缓存、任务、日志或第三方播放器二进制文件。登录会话使用 Windows 当前用户的 DPAPI 保护。程序可沿用本机当前用户已有的 115 授权。同步网盘、播放、在线资料更新和云下载会访问对应网络服务。使用前请核实当前登录账号以及所选文件的范围。
+仓库不附带用户登录信息、网盘清单、影片、封面缓存、任务、日志或第三方播放器二进制文件。登录会话使用 Windows 当前用户的 DPAPI 保护。程序可沿用本机当前用户已有的 115 授权。同步网盘、播放、在线资料更新和云下载会访问对应网络服务。使用前请核实当前登录账号以及所选文件的范围。
 
 请将 `data/`、`cache/`、`logs/`、`backups/` 和本地构建产物保留在版本控制之外。仅处理有权访问的文件和资源。
 

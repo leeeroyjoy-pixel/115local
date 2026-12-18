@@ -6,7 +6,7 @@ $('#nav').onclick=ev=>{let n=ev.target.closest('[data-mode]');if(n)go(n.dataset.
 $('#back').onclick=prev;$('#settings').onclick=settingsPage;
 $('#sync').onclick=()=>post('sync');
 $('#progress').onclick=()=>post('cancel');
-$('#filter').onclick=()=>{$('#filters').hidden=!$('#filters').hidden;$('#filter').classList.toggle('open',!$('#filters').hidden);draw(true)};
+$('#filter').onclick=()=>{buildFilters();$('#filters').hidden=!$('#filters').hidden;$('#filter').classList.toggle('open',!$('#filters').hidden);draw(true)};
 $('#layout').onclick=()=>{settings.wide=!settings.wide;save();draw(true)};
 function mosaicOptions(){
  const available=results.filter(m=>m.files?.length);
@@ -36,8 +36,10 @@ function mosaicOptions(){
 $('#mosaic').onclick=mosaicOptions;
 $('#dice').onclick=()=>{if(results.length)details(results[Math.floor(Math.random()*results.length)])};
 $('#blur').onclick=()=>{settings.blur=!settings.blur;applySettings();save()};
-$('#sort').onchange=()=>{if($('#sort').value=='shuffle')list.forEach(x=>x.rand=Math.random());settings.sort=$('#sort').value;save();filter()};
-$('#size').oninput=()=>{settings.size=+$('#size').value;draw(true)};$('#size').onchange=save;
+$('#sort').onchange=()=>{if($('#sort').value=='shuffle'){sorted.delete('shuffle');list.forEach(x=>x.rand=Math.random())}settings.sort=$('#sort').value;save();filter()};
+let resizeFrame;
+function scheduleLayout(){cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>draw(true))}
+$('#size').oninput=()=>{settings.size=+$('#size').value;scheduleLayout()};$('#size').onchange=save;
 $('#filters').onchange=ev=>{filters[ev.target.dataset.filter]=ev.target.value;filter()};
 $('#subline').onclick=ev=>{const k=ev.target.dataset.unset;if(k){delete filters[k];setFilters();filter()}};
 shade.onclick=closeModal;
@@ -61,7 +63,7 @@ let debounce;
 search.oninput=()=>{clearTimeout(debounce);debounce=setTimeout(()=>filter(),125)};
 search.onkeydown=ev=>{if(ev.key=='Enter'&&mode=='wall'&&search.value.trim())go('all',filters,true,search.value)};
 page.onscroll=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>draw())};
-window.onresize=()=>draw(true);
+window.onresize=scheduleLayout;
 window.onkeydown=ev=>{
  if(ev.key=='Escape'){if(!modal.hidden)closeModal();else if(search.value){search.value='';filter()}else prev();return}
  if(['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName))return;
@@ -80,7 +82,9 @@ web.addEventListener('message',ev=>{
   if(test)setTimeout(uiTest,400)
  }
  if(op=='toast'||op=='error')toast(data);
- if(op=='history'){historyMap=data;nav();filter(false)}
+ if(op=='history')resetHistory(data);
+ if(op=='progressEntry')progressEntry(data);
+ if(op=='card')updateCard(data);
  if(op=='reaction')updateReaction(data)
  if(op=='refresh'){cacheVer++;draw(true)}
  if(op=='progress'){

@@ -22,21 +22,25 @@ partial class MainWindow : Window
     bool argsWikiScreen => verify && Environment.GetCommandLineArgs().Contains("--wiki-screen");
     bool argsCloudScreen => Environment.GetCommandLineArgs().Contains("--cloud-screen");
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-    public MainWindow(bool test)
+    public MainWindow(bool test, Task<(Library, string)> loading)
     {
         SourceInitialized += (_, _) => { try { int on = 1; DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, 20, ref on, 4); } catch { } };
         verify = test;
-        Title = "115 Local   ·   私人电影库   ·   1.8.0"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
+        Title = "115 Local   ·   私人电影库   ·   1.9.2"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
         var area = SystemParameters.WorkArea; Width = Math.Min(Width, area.Width * 0.94); Height = Math.Min(Height, area.Height * 0.94);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(13, 16, 24)); Content = view;
         if (verify) { ShowInTaskbar = false; Opacity = 0; ShowActivated = false; }
-        Loaded += async (_, _) => { try { await Start(); } catch (Exception e) { Paths.Log("startup " + e.GetType().Name + " " + e.HResult); if (verify) File.WriteAllText(report, e.GetType().Name); else MessageBox.Show("启动失败，请检查 WebView2、数据目录及所需运行时。\n" + e.GetType().Name); Close(); } };
+        Loaded += OnLoaded;
+        async void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            Loaded -= OnLoaded;
+            try { await Start(loading); } catch (Exception e) { Paths.Log("startup " + e.GetType().Name + " " + e.HResult); if (verify) File.WriteAllText(report, e.GetType().Name); else MessageBox.Show("启动失败，请检查 WebView2、数据目录及所需运行时。\n" + e.GetType().Name); Close(); }
+        }
         Closing += (_, _) => { task?.Cancel(); ready = false; view.Dispose(); };
     }
-    async Task Start()
+    async Task Start(Task<(Library, string)> loading)
     {
-        var loading = Task.Run(() => { library = new Library(); library.Load(); });
         var env = await CoreWebView2Environment.CreateAsync(null, Paths.Cache(verify ? "ui-check" : "browser"));
         view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(13, 16, 24);
         await view.EnsureCoreWebView2Async(env);
@@ -65,7 +69,7 @@ partial class MainWindow : Window
                 var uri = new Uri(e.Request.Uri); var a = uri.AbsolutePath.Split('/');
                 string key = Uri.UnescapeDataString(a[3]); byte[]? data = null; string mime = "image/jpeg";
                 if (a[2] == "preview" && int.TryParse(key, out int idx) && plan?.rows.FirstOrDefault(p => p.id == idx)?.movie is Movie image) { data = await Task.Run(() => Pictures.Get(image)); }
-                else if (a[2] == "actor") { data = library.Avatar(key); mime = data is [255, 216, ..] ? "image/jpeg" : data is [137, 80, ..] ? "image/png" : "image/webp"; }
+                else if (a[2] == "actor") { data = await Task.Run(() => library.Avatar(key)); mime = data is [255, 216, ..] ? "image/jpeg" : data is [137, 80, ..] ? "image/png" : "image/webp"; }
                 else if (wikiImages.TryGetValue(key, out var wikiMovie)) data = await Task.Run(() => Pictures.Get(wikiMovie, a[2] != "full"));
                 else if (library.all.TryGetValue(key, out var movie)) data = await Task.Run(() => Pictures.Get(movie, a[2] != "full"));
                 if (data != null && ready) e.Response = env.CreateWebResourceResponse(new MemoryStream(data), 200, "OK", "Content-Type: " + mime + "\r\nCache-Control: no-store");
@@ -74,7 +78,7 @@ partial class MainWindow : Window
             catch (Exception ex) { Paths.Log("image " + ex.GetType().Name); }
             finally { try { hold.Complete(); } catch { } }
         };
-        await loading; ready = true; InitCloud(); InitFeeds(); _ = Task.Run(LimitCache);
+        (library, initialWall) = await loading; ready = true; InitCloud(); InitFeeds(); _ = Task.Run(LimitCache);
         library.ReactionChanged += (key, value) => Send("reaction", new { key, value });
         Core.WebMessageReceived += async (_, e) =>
         {
@@ -90,31 +94,67 @@ partial class MainWindow : Window
         if (!Dispatcher.CheckAccess()) { Dispatcher.InvokeAsync(() => Send(op, data)); return; }
         if (ready) Core.PostWebMessageAsJson(JsonSerializer.Serialize(new { op, data }));
     }
+    // This JSON goes directly to WebView2's JSON API, never into script or HTML.
+    static readonly JsonSerializerOptions wallJson = new() {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+    static object Card(Movie m)
+    {
+        var t = m.meta;
+        return new {
+            m.key, m.code, m.manual, m.candidates, m.custom, m.aliases,
+            meta = t == null ? null : new { t.mid, t.title, t.zh, t.duration, t.date, t.studio, t.director, t.series, t.label, t.cast, t.actors, t.tags },
+            files = m.files.Select(f => new { f.id, f.name, f.path, f.bytes, f.part, f.ltx, f.marks })
+        };
+    }
+    string? initialWall;
+    internal static string WallMessage(Library library)
+    {
+        var list = library.all.Values.Select(Card);
+        var data = new { list, reactions = library.Reactions, uiLanguage = System.Globalization.CultureInfo.CurrentUICulture.Name, profile = library.Get("wikiProfile") ?? "{}", settings = library.Get("settings") ?? "{}", user = library.Get("user") ?? "{}", history = library.Get("history") ?? "{}", signed = Drive.Signed, device = library.Get("login-device") ?? "linux", date = library.Status, total = library.videos.Count };
+        return JsonSerializer.Serialize(new { op = "data", data }, wallJson);
+    }
     void Snapshot()
     {
-        var list = library.all.Values;
-        Send("data", new { list, reactions = library.Reactions, uiLanguage = System.Globalization.CultureInfo.CurrentUICulture.Name, profile = library.Get("wikiProfile") ?? "{}", settings = library.Get("settings") ?? "{}", user = library.Get("user") ?? "{}", history = library.Get("history") ?? "{}", signed = Drive.Signed, device = library.Get("login-device") ?? "linux", date = library.Status, total = library.videos.Count });
+        if (ready) Core.PostWebMessageAsJson(WallMessage(library));
+    }
+    void RefreshCard(string key, bool coverOnly = false)
+    {
+        if (!library.all.TryGetValue(key, out var movie)) { Snapshot(); return; }
+        wikiVersion++;
+        displayedFilter = null;
+        Send("card", new { movie = Card(movie), coverOnly });
+    }
+    static int CacheLimit(string json)
+    {
+        using var p = JsonDocument.Parse(json);
+        return p.RootElement.TryGetProperty("limit", out var v) && v.TryGetInt32(out var i) && i >= 0 ? i : 5;
     }
     void LimitCache()
     {
-        try
-        {
-            using var p = JsonDocument.Parse(library.Get("settings") ?? "{}");
-            Pictures.Trim(p.RootElement.TryGetProperty("limit", out var v) && v.TryGetInt32(out var i) && i >= 0 ? i : 5);
-        }
-        catch { }
+        try { Pictures.Trim(CacheLimit(library.Get("settings") ?? "{}")); }
+        catch (Exception e) { Paths.Log("cache " + e.GetType().Name); }
     }
+    Dictionary<string,object>? history;
     void Save(Video f, double t, double d)
     {
-        var h = JsonSerializer.Deserialize<Dictionary<string, object>>(library.Get("history") ?? "{}")!;
-        h[f.id] = new { time = t, duration = d, at = DateTimeOffset.Now.ToUnixTimeMilliseconds() };
-        library.Set("history", JsonSerializer.Serialize(h)); Send("history", h);
+        // Keep the existing on-disk format readable by 1.8 and its backup tools.
+        history ??= JsonSerializer.Deserialize<Dictionary<string,object>>(library.Get("history") ?? "{}")!;
+        var entry = new { time = t, duration = d, at = DateTimeOffset.Now.ToUnixTimeMilliseconds() };
+        history[f.id] = entry;
+        library.Set("history", JsonSerializer.Serialize(history));
+        Send("progressEntry", new { f.id, entry });
     }
     async Task Handle(JsonElement req)
     {
         string V(string p) => req.TryGetProperty(p, out var value) ? value.ToString() : "";
         var op = V("op"); var key = V("key"); var arg = V("value");
-        if (op == "init") { Snapshot(); DraftStatus(); return; }
+        if (op == "init")
+        {
+            Core.PostWebMessageAsJson(initialWall ?? WallMessage(library));
+            initialWall = null;
+            DraftStatus(); return;
+        }
         if (op is "draftAdd" or "draftRemove" or "draftList") { ChangeDraft(op, key, arg); return; }
         if (op == "tested" && verify)
         {
@@ -162,11 +202,13 @@ partial class MainWindow : Window
         if (op == "cancel") { task?.Cancel(); return; }
         if (op == "user" || op == "settings")
         {
-            if (arg.Length < 5000000) library.Set(op, arg);
-            if (op == "settings") _ = Task.Run(LimitCache);
+            if (arg.Length >= 5000000) return;
+            bool trim = op == "settings" && CacheLimit(library.Get(op) ?? "{}") != CacheLimit(arg);
+            library.Set(op, arg);
+            if (trim) _ = Task.Run(LimitCache);
             return;
         }
-        if (op == "clearHistory") { library.Set("history", "{}"); Send("history", new { }); return; }
+        if (op == "clearHistory") { library.Set("history", "{}"); history = null; Send("history", new { }); return; }
         if (op == "lookup") { Send("results", library.Find(arg)); return; }
         if (op == "retry") { Pictures.Retry(); Send("refresh"); return; }
         if (op == "openCache") { Process.Start(new ProcessStartInfo(Paths.Cache("full")) { UseShellExecute = true }); return; }
@@ -193,29 +235,29 @@ partial class MainWindow : Window
                         if (await Pictures.Get(m) != null) Interlocked.Increment(ref ok);
                         var i = Interlocked.Increment(ref n); if (i % 5 == 0 || i == list.Length) Report($"缓存封面 {i} / {list.Length}"); await Task.Delay(350, t);
                     });
-                    await Task.Run(LimitCache); Send("toast", $"可用 {ok} 张，未取到 {list.Length - ok} 张");
+                    await Task.Run(LimitCache); Send("refresh"); Send("toast", $"可用 {ok} 张，未取到 {list.Length - ok} 张");
                 }
-                Snapshot();
+                if (op != "cache") Snapshot();
             }
             catch (OperationCanceledException) { Send("toast", ct.IsCancellationRequested ? "已取消" : "连接超时"); }
             finally { task.Dispose(); task = null; Send("progress", ""); }
             return;
         }
         if (!library.all.TryGetValue(key, out var m)) return;
-        if (op == "assign" && task == null) { await Task.Run(() => library.Assign(key, arg)); Snapshot(); return; }
+        if (op == "assign" && task == null) { await Task.Run(() => library.Assign(key, arg)); RefreshCard(key); return; }
         if (op == "nfo" && task == null)
         {
             var p = new Microsoft.Win32.OpenFileDialog { Filter = "本地影片资料|*.nfo;*.xml" };
-            if (p.ShowDialog() == true) { await Task.Run(() => library.ImportNfo(key, p.FileName)); Snapshot(); }
+            if (p.ShowDialog() == true) { await Task.Run(() => library.ImportNfo(key, p.FileName)); RefreshCard(key); }
             return;
         }
         if (op == "cover")
         {
             var p = new Microsoft.Win32.OpenFileDialog { Filter = "图片|*.jpg;*.jpeg;*.png;*.bmp" };
-            if (p.ShowDialog() == true) { if (new FileInfo(p.FileName).Length > 20 * 1024 * 1024) throw new Exception("封面文件请小于 20 MB"); File.WriteAllBytes(Pictures.Custom(key), Pictures.Shrink(File.ReadAllBytes(p.FileName), 1200)); m.custom = true; Snapshot(); }
+            if (p.ShowDialog() == true) { if (new FileInfo(p.FileName).Length > 20 * 1024 * 1024) throw new Exception("封面文件请小于 20 MB"); File.WriteAllBytes(Pictures.Custom(key), Pictures.Shrink(File.ReadAllBytes(p.FileName), 1200)); m.custom = true; RefreshCard(key, true); }
             return;
         }
-        if (op == "resetCover") { if (m.custom) File.Delete(Pictures.Custom(key)); m.custom = false; Snapshot(); return; }
+        if (op == "resetCover") { if (m.custom) File.Delete(Pictures.Custom(key)); m.custom = false; RefreshCard(key, true); return; }
         if (op == "folder")
         {
             var f = m.files.FirstOrDefault(x => x.id == arg) ?? m.files.First();
@@ -234,9 +276,13 @@ class App : Application
     [STAThread]
     public static int Main(string[] args)
     {
-        foreach (var dir in new[] { "data/covers", "cache/thumb", "cache/full", "logs", "backups" }) Directory.CreateDirectory(Path.Combine(Paths.Root, dir));
+        foreach (var dir in new[] { "cache/thumb", "cache/full", "logs", "backups" }) Directory.CreateDirectory(Path.Combine(Paths.Root, dir));
+        // File parsing and cover generation share more than the default 15 regex slots.
+        System.Text.RegularExpressions.Regex.CacheSize = 64;
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_winsqlite3());
+        if (args is ["--install-base", var folder]) return FirstRun.Initialize(folder);
         if (args.Contains("--init-empty")) return FirstRun.Initialize();
+        Directory.CreateDirectory(Paths.Data("covers"));
         if (args.Contains("--tidy-test") || args.Contains("--tidy-read-test")) return TidyTest.Run(args.Contains("--tidy-read-test")).GetAwaiter().GetResult();
         if (args.Contains("--mosaic-test")) return Mosaic.Test(args.Contains("--render-grid"), args.Contains("--small-pool"));
         if (args.Contains("--offline-feed-test")) return LiveStore.OfflineTest();
@@ -288,6 +334,12 @@ class App : Application
         }
         using var mutex = new Mutex(true, args.Contains("--ui-test") || args.Contains("--player-test") || args.Contains("--cloud-screen") ? "Local\\View115LocalTesting" : "Local\\View115LocalDesktop", out var first);
         if (!first) { if (!args.Contains("--ui-test")) MessageBox.Show("115 Local 已在运行。"); return 2; }
+        // Overlap matching and JSON encoding with WPF and WebView2 initialization.
+        var loading = args.Contains("--player-test") ? null : Task.Run(() => {
+            var library = new Library();
+            library.Load();
+            return (library, Local115.MainWindow.WallMessage(library));
+        });
         var a = new App(); a.DispatcherUnhandledException += (_, e) => { Paths.Log("ui " + e.Exception.GetType().Name); e.Handled = true; };
         if (args.Contains("--player-test"))
         {
@@ -304,7 +356,7 @@ class App : Application
             timeout.Tick += (_, _) => window.Close(); timeout.Start();
             return a.Run(window);
         }
-        return a.Run(new MainWindow(args.Contains("--ui-test") || args.Contains("--cloud-screen")));
+        return a.Run(new MainWindow(args.Contains("--ui-test") || args.Contains("--cloud-screen"), loading!));
     }
     static async Task Warm()
     {

@@ -206,7 +206,7 @@ web.addEventListener('message',ev=>{
  if(op=='wikiReload'){closeModal();toast('资源已保存到本机');read(result?.number||1,true)}
  if(op=='wikiChanged'){genreList=null;messages.clear()}
  if(op=='refresh'&&!box.hidden)read(result?.number||1,true);
- if(op=='data'&&!box.hidden){$('#back').disabled=false;read(result?.number||1,true)}
+ if((op=='data'||op=='card')&&!box.hidden){$('#back').disabled=false;read(result?.number||1,true)}
  if(op=='wikiPage'&&d.token===String(sequence)&&!box.hidden){
   busy=false;grid.inert=false;
   if(d.error){result=null;updateBatch();$('#wkNotice').textContent=d.error;grid.replaceChildren();for(const b of box.querySelectorAll('.wkPager'))b.hidden=true;return}

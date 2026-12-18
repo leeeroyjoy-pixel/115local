@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -70,7 +71,7 @@ partial class LiveStore
             catch (Exception ex)
             {
                 failed = true;
-                string reason = ex.GetType() == typeof(Exception) ? ex.Message : ex is OperationCanceledException ? "连接超时" : "网络或数据格式异常";
+                string reason = ex is HttpRequestException { StatusCode: not null } || ex.GetType() == typeof(Exception) ? ex.Message : ex is OperationCanceledException ? "连接超时" : "网络或数据格式异常";
                 results.Add(label + " · " + reason);
                 Paths.Log("wiki " + key + " " + ex.GetType().Name);
             }
@@ -80,7 +81,10 @@ partial class LiveStore
         if (daily) Put("attempt", Now);
         if (action == "avatars") await Step("avatars", "头像", () => Avatars(status, ct));
         if (action == "person" && HasPerson(ym)) await Step("person", "人物补漏", () => Crawl("", false, status, ct, ym));
-        if (action == "works" || daily)
+        // A fresh install already has the current month in its archive queue.
+        bool covered = action == "auto" && Pending && Checkpoint() is { } cursor &&
+            cursor.Months.Skip(cursor.Index).Contains(DateTime.Now.ToString("yyyy-MM"));
+        if (action == "works" || daily && !covered)
         {
             if (daily) ym = DateTime.Now.ToString("yyyy-MM");
             await Step("works", "作品", async () =>

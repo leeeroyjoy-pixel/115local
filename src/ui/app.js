@@ -26,7 +26,7 @@ const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const post=(op,key='',value='',more={})=>web.postMessage({op,key,value,...more});
 const fmt=n=>n.toLocaleString('en-US'),gb=n=>n<1073741824?(n/1048576).toFixed(0)+' MiB':(n/1073741824).toFixed(2)+' GiB';
 const clean=s=>s.toLowerCase().normalize('NFKC').replace(/[\s._-]+/g,'').replace(/([a-z])0+(\d)/g,'$1$2');
-const unique=a=>[...new Set(a.filter(Boolean))],byName=(a,b)=>a.localeCompare(b,'zh-CN'),last=m=>m.files.reduce((a,v)=>Math.max(a,historyMap[v.id]?.at||0),0);
+const unique=a=>[...new Set(a.filter(Boolean))],byName=(a,b)=>a.localeCompare(b,'zh-CN'),last=m=>m.progress?.at||0;
 const clock=d=>[Math.floor(d/3600),Math.floor(d%3600/60),Math.floor(d%60)].map(v=>String(v).padStart(2,'0')).join(':');
 let list=[],users={},settings={},historyMap={},state={},mode='wall',cacheVer=0,results=[],actors=[],dirs=[],selected='',back=[],filters={},people={},navCount={},timer;
 const page=$('#page'),wall=$('#wall'),modal=$('#modal'),shade=$('#shade');
@@ -47,7 +47,38 @@ function updateReaction({key,value}){
  if(['喜欢','不喜欢'].includes(filters.status))filter(false);else draw(true)
 }
 function title(m){return (settings.orig?m.meta?.title:m.meta?.zh)||m.meta?.title||m.files[0].name}
-function progress(m){return m.files.map(f=>({...historyMap[f.id],fid:f.id})).filter(h=>h.at).sort((a,b)=>b.at-a.at)[0]}
+const fileOwner=new Map(), moviesByKey=new Map(), sorted=new Map();
+function progress(m){return m.progress}
+function setProgress(m){
+ let newest;
+ for(const f of m.files){
+  const h=historyMap[f.id];
+  if(h?.at&&(!newest||h.at>newest.at))newest={...h,fid:f.id}
+ }
+ m.progress=newest
+}
+function resetHistory(data){
+ historyMap=data;sorted.delete('history');
+ for(const m of list)setProgress(m);
+ nav();filter(false)
+}
+function progressEntry({id,entry}){
+ historyMap[id]=entry;
+ const m=fileOwner.get(id);if(!m)return;
+ const before=m.progress;setProgress(m);sorted.delete('history');
+ const changed=!!before!==!!m.progress||!!partial(before)!==!!partial(m.progress);
+ if(changed)nav();
+ if($('#sort').value==='history'||(changed&&(['watch','history'].includes(mode)||['未观看','观看中','已看完'].includes(filters.status)))){
+  filter(false);return
+ }
+ for(const tile of wall.children){
+  if(results[tile.dataset.i]!==m)continue;
+  let bar=tile.querySelector('.bar');
+  if(!bar){bar=document.createElement('i');bar.className='bar';tile.querySelector('.art').append(bar)}
+  tile.stamp=null;
+  bar.style.width=Math.min(100,m.progress.time/m.progress.duration*100)+'%'
+ }
+}
 function partial(h){return h&&h.time>2&&h.time<h.duration-5}
 function play(m,fid='',resume=true){
  const h=progress(m);
@@ -55,22 +86,68 @@ function play(m,fid='',resume=true){
  const f=m.files.find(x=>x.id==fid)||m.files[0];
  const j=historyMap[f.id];post('play',m.key,f.id,{seconds:resume&&partial(j)?j.time:0});
 }
-function enrich(data){
- state=data;list=data.list;settings=JSON.parse(data.settings);users=JSON.parse(data.user);historyMap=JSON.parse(data.history);cacheVer++;
- const ar=new Map(),dr=new Map();
- for(const m of list){
+function prepare(m){
+  moviesByKey.set(m.key,m);
+  for(const f of m.files)fileOwner.set(f.id,m);
+  setProgress(m);
   const t=m.meta,f=m.files;
   m.size=f.reduce((v,x)=>v+x.bytes,0);m.recent=f.map(x=>x.id).sort().at(-1);m.rand=Math.random();
   m.marks=unique(f.flatMap(x=>x.marks));if(/VR/i.test(m.code)&&!m.marks.includes('VR'))m.marks.push('VR');
   m.folders=unique(f.map(x=>x.path));m.cast=t?.cast||[];m.year=t?.date?.slice(0,4);
-  m.search=clean([m.code,t?.title,t?.zh,...f.map(x=>x.name),...m.folders,...m.cast,...m.aliases,...t?.actors||[],t?.studio,t?.label,t?.director,t?.series,...(t?.tags||[]).map(x=>Genres.searchText(x)),...m.marks].join(' '));
-  for(const [collection,keys] of [[ar,m.cast],[dr,m.folders]])for(const k of keys){if(!collection.has(k))collection.set(k,{name:k,n:0,ltx:0});const row=collection.get(k);row.n++;if(m.marks.includes('LTX'))row.ltx++;}
+  m.search=null;
+  m.tags=(t?.tags||[]).map(x=>x.trim());
+}
+function searchText(m){
+ if(m.search!==null)return m.search;
+ const t=m.meta,f=m.files;
+ m.search=clean([m.code,t?.title,t?.zh,...f.map(x=>x.name),...m.folders,...m.cast,...m.aliases,...t?.actors||[],t?.studio,t?.label,t?.director,t?.series,...(t?.tags||[]).map(x=>Genres.searchText(x)),...m.marks].join(' '));
+ return m.search
+}
+// Build text in idle slices. A query arriving earlier computes missing entries immediately.
+let indexing;
+function warmSearch(){
+ if(indexing)cancelIdleCallback(indexing);
+ let i=0;
+ function step(deadline){
+  while(i<list.length&&deadline.timeRemaining()>2)searchText(list[i++]);
+  indexing=i<list.length?requestIdleCallback(step):0
+ }
+ indexing=requestIdleCallback(step)
+}
+function updateCard({movie,coverOnly}){
+ const m=moviesByKey.get(movie.key);if(!m){post('init');return}
+ const random=m.rand;
+ m.imageVersion=(m.imageVersion||0)+1;
+ if(coverOnly){
+  const membership=!m.meta&&m.custom!==movie.custom;
+  m.custom=movie.custom;
+  if(membership){nav();if(mode==='wall')filter(false)}
+  for(const tile of wall.children)if(results[tile.dataset.i]===m){
+   tile.remove();range='';draw();break
+  }
+ }else{
+  Object.assign(m,movie);prepare(m);m.rand=random;sorted.clear();rebuild()
+ }
+ if(selected===m.key&&!modal.hidden)details(m)
+}
+function enrich(data){
+ state=data;list=data.list;settings=JSON.parse(data.settings);users=JSON.parse(data.user);historyMap=JSON.parse(data.history);cacheVer++;
+ moviesByKey.clear();fileOwner.clear();sorted.clear();
+ for(const m of list)prepare(m);
+ applySettings();rebuild();warmSearch();
+ if(selected&&modal.hidden==false){let m=list.find(x=>x.key===selected);if(m)details(m);else closeModal()}
+ $('#libInfo').innerHTML='<span class="dot" '+(data.signed?'':'style="background:#8792a8"')+'></span>'+(data.signed?'115 · 已保存授权':'离线片库')+'<br>'+fmt(data.total)+' 个文件<br>'+e(data.date);
+}
+function rebuild(){
+ const ar=new Map(),dr=new Map();
+ for(const m of list){
+  for(const [collection,keys] of [[ar,m.cast],[dr,m.folders]])for(const k of keys){if(!collection.has(k))collection.set(k,{name:k,search:clean(k),n:0,ltx:0});const row=collection.get(k);row.n++;if(m.marks.includes('LTX'))row.ltx++;}
  }
  const count=(a,b)=>b.n-a.n||byName(a.name,b.name);
  actors=[...ar.values()].sort(count);dirs=[...dr.values()].sort(count);
- applySettings();nav();buildFilters();filter(false);
- if(selected&&modal.hidden==false){let m=list.find(x=>x.key===selected);if(m)details(m);else closeModal()}
- $('#libInfo').innerHTML='<span class="dot" '+(data.signed?'':'style="background:#8792a8"')+'></span>'+(data.signed?'115 · 已保存授权':'离线片库')+'<br>'+fmt(data.total)+' 个文件<br>'+e(data.date);
+ nav();libraryGenres=Genres.catalogue(list);filtersReady=false;
+ if(!$('#filters').hidden)buildFilters();
+ filter(false)
 }
 function nav(){
  navCount={wall:list.filter(x=>x.meta||x.custom).length,all:list.length,ltx:list.filter(x=>x.marks.includes('LTX')).length,unknown:list.filter(m=>!m.meta).length,fav:list.filter(m=>users[m.key]).length,actors:actors.length,folders:dirs.length,watch:list.filter(m=>partial(progress(m))).length,history:list.filter(m=>last(m)).length};
@@ -88,8 +165,10 @@ function go(k,f={},push=true,query=''){
  $('#filters').hidden=true;$('#filter').classList.remove('open');nav();setFilters();filter();
 }
 function prev(){if(!modal.hidden)return closeModal();const p=back.pop();if(!p)return;go(p.mode,p.filters,false,p.query);$('#sort').value=p.sort;filter();page.scrollTop=p.y;draw(true)}
+let filtersReady=false;
 function buildFilters(){
- libraryGenres=Genres.catalogue(list);
+ if(filtersReady)return;
+ filtersReady=true;
  const options={mark:['LTX','4K','8K','60FPS','VR','UC','HDR','RESTORED','无码破解'],year:unique(list.map(x=>x.year)).sort().reverse(),studio:unique(list.map(x=>x.meta?.studio)).sort(byName),actor:actors.map(x=>x.name),folder:dirs.map(x=>x.name),status:['未观看','观看中','已看完','已收藏','喜欢','不喜欢','多文件','资料冲突']};
  $('#filters').innerHTML=Object.entries(choices).map(([key,n])=>'<select data-filter="'+key+'">'+opts({'':n})+options[key].map(x=>'<option value="'+e(x)+'">'+e(x)+'</option>').join('')+'</select>').join('')+'<button id="clear">清除条件</button>';
  $('#clear').onclick=()=>{filters={};setFilters();search.value='';filter()};setFilters()
@@ -98,24 +177,38 @@ function setFilters(){document.querySelectorAll('[data-filter]').forEach(x=>x.va
 function okay(m){
  if(mode=='wall'&&!m.meta&&!m.custom||mode=='ltx'&&!m.marks.includes('LTX')||mode=='unknown'&&m.meta||mode=='fav'&&!users[m.key]||mode=='watch'&&!partial(progress(m))||mode=='history'&&!last(m))return false;
  const f=filters;
- if(f.year&&m.year!=f.year||f.mark&&!m.marks.includes(f.mark)||f.actor&&!m.cast.includes(f.actor)||f.folder&&!m.folders.includes(f.folder)||f.studio&&m.meta?.studio!=f.studio||f.tag&&!Genres.matches(m.meta?.tags,f.tag))return false;
+ if(f.year&&m.year!=f.year||f.mark&&!m.marks.includes(f.mark)||f.actor&&!m.cast.includes(f.actor)||f.folder&&!m.folders.includes(f.folder)||f.studio&&m.meta?.studio!=f.studio||f.tag&&!f.tag.names[f.tag.join==='all'?'every':'some'](n=>m.tags.includes(n)))return false;
  return !f.status||({'未观看':!last(m),'观看中':!!partial(progress(m)),'已看完':!!last(m)&&!partial(progress(m)),'已收藏':!!users[m.key],'喜欢':state.reactions[m.key]===1,'不喜欢':state.reactions[m.key]===-1,'多文件':m.files.length>1,'资料冲突':m.candidates>1&&!m.meta})[f.status]
 }
 function filter(reset=true){
  const q=search.value.trim().split(/\s+/).map(clean).filter(Boolean),section=sections.find(x=>x[0]==mode),collections=mode=='actors'||mode=='folders';
  const sort=$('#sort').value;
- results=collections?(mode=='actors'?actors:dirs).filter(r=>q.every(t=>clean(r.name).includes(t))):list.filter(m=>okay(m)&&q.every(t=>m.search.includes(t)));
- if(!collections)results.sort(({recent:(a,b)=>b.recent.length-a.recent.length||b.recent.localeCompare(a.recent),date:(a,b)=>(b.meta?.date||'').localeCompare(a.meta?.date||''),size:(a,b)=>b.size-a.size,name:(a,b)=>byName(a.code||title(a),b.code||title(b)),history:(a,b)=>last(b)-last(a),shuffle:(a,b)=>a.rand-b.rand})[sort]);
+ if(collections)results=(mode=='actors'?actors:dirs).filter(r=>q.every(t=>r.search.includes(t)));
+ else{
+  // All comparators are independent of the active filters. Stable order is preserved.
+  const key=sort==='name'?sort+!!settings.orig:sort;
+  if(!sorted.has(key))sorted.set(key,list.slice().sort(({recent:(a,b)=>b.recent.length-a.recent.length||b.recent.localeCompare(a.recent),date:(a,b)=>(b.meta?.date||'').localeCompare(a.meta?.date||''),size:(a,b)=>b.size-a.size,name:(a,b)=>byName(a.code||title(a),b.code||title(b)),history:(a,b)=>last(b)-last(a),shuffle:(a,b)=>a.rand-b.rand})[sort]));
+  const order=sorted.get(key),matches=[];
+  for(const m of order){
+   if(!okay(m))continue;
+   if(q.length){
+    const text=searchText(m);
+    if(!text.includes(q[0])||(q.length>1&&!q.every(t=>text.includes(t))))continue
+   }
+   matches.push(m)
+  }
+  results=matches
+ }
  $('#kicker').textContent=section[3];$('#title').textContent=section[1];
  $('#libGenreBtn').hidden=$('#filter').hidden=$('#sort').hidden=$('#dice').hidden=$('#layout').hidden=$('#mosaic').hidden=collections;
  Genres.chips($('#libGenreBtn'),$('#libGenres'),filters.tag,setLibraryGenres);
  const tags=Object.entries(filters).filter(k=>k[1]&&k[0]!=='tag');
  $('#subline').innerHTML='<span>'+fmt(results.length)+(mode=='actors'?' 位演员':mode=='folders'?' 个目录':' 部作品')+'</span>'+(!collections?'<span>·</span><span>'+fmt(results.reduce((n,m)=>n+m.files.length,0))+' 个文件</span>':'')+(mode=='wall'&&!filters.tag&&!q.length&&!tags.length?'<span>·</span><button id="seeall">查看全部 '+fmt(state.total||0)+' 个文件 →</button>':'')+tags.map(([k,v])=>'<button data-unset="'+k+'">'+e(v)+' ×</button>').join('')+(mode=='wall'&&(q.length||filters.tag)?'<button id="seeall">在全部作品中搜索 →</button>':'');
  if($('#seeall'))$('#seeall').onclick=()=>go('all',filters,true,search.value);
- if(reset)page.scrollTop=0;draw(true)
+ if(reset)page.scrollTop=0;draw(true,true)
 }
 let range='',frame=0;
-function draw(force=false){
+function draw(force=false,reuse=false){
  if(page.hidden)return;
  const folder=mode=='folders',actor=mode=='actors',W=wall.clientWidth;
  const gap=18,cols=Math.max(2,Math.floor((W+gap)/((folder?245:Number($('#size').value))+gap))),w=(W-(cols-1)*gap)/cols;
@@ -124,15 +217,23 @@ function draw(force=false){
  const tag=[low,high,w,h].join('|');if(!force&&tag==range)return;range=tag;
  wall.style.height=(Math.ceil(results.length/cols)*cell+22)+'px';
  if(!results.length){wall.innerHTML='<div class="empty">'+ic('search')+'<br>没有符合条件的内容<br><button id="reset">浏览全部作品</button></div>';$('#reset').onclick=()=>go('all');return}
- if(force)wall.replaceChildren();
+ if(force&&!reuse)wall.replaceChildren();
  const existing=new Map([...wall.children].map(x=>[+x.dataset.i,x]));
- for(const [i,t] of existing)if(i<low||i>=high)t.remove();
+ for(const [i,t] of existing){
+  if(!Number.isInteger(i)||i<low||i>=high||(reuse&&(t.item!==results[i]||t.layout!==tag||t.stamp!==stamp(t.item)))){
+   t.remove();existing.delete(i)
+  }
+ }
+ function stamp(m){
+  return [cacheVer,settings.orig,settings.wide,m.imageVersion,users[m.key],state.reactions[m.key],m.progress?.at,m.progress?.time,m.progress?.duration].join('|')
+ }
  for(let i=low;i<high;i++){
   if(existing.has(i))continue;
   const m=results[i],node=document.createElement('div');node.className='tile'+(folder?' folder':'');node.tabIndex=0;node.dataset.i=i;
+  node.item=m;node.layout=tag;node.stamp=stamp(m);
   node.style.cssText='width:'+w+'px;left:'+((i%cols)*(w+gap))+'px;top:'+Math.floor(i/cols)*cell+'px;--tone:'+(206+i%8*9);
   const uri=actor?'actor/'+encodeURIComponent(m.name):folder?'':'thumb/'+encodeURIComponent(m.key);
-  const img=!test&&uri?'<img alt="" decoding="async" src="/pic/'+uri+'?v='+cacheVer+'">':'';
+  const img=!test&&uri?'<img alt="" decoding="async" src="/pic/'+uri+'?v='+cacheVer+'.'+(m.imageVersion||0)+'">':'';
   let art='<div style="height:'+h+'px" class="art '+(actor?'actor':settings.wide?'wide':'')+'"><div class="blank">'+ic(folder?'folder':actor?'actors':'film')+'<b>'+e(folder?(m.name.split('/').pop()||'根目录'):actor?m.name:m.code||'本地片库')+'</b><small>'+(folder?fmt(m.n)+' 部作品':actor?'':m.candidates>1&&!m.meta?'存在多个匹配':m.meta?'封面待加载':'待匹配资料')+'</small></div>'+img;
   if(folder||actor){
    node.innerHTML=art+'</div>'+(actor?'<div class="foot"><b>'+e(m.name)+'</b><span>'+m.n+' 部</span></div><div class="caption">'+(m.ltx?'LTX · '+m.ltx+' 部':'查看作品 →')+'</div>':'');
@@ -144,7 +245,9 @@ function draw(force=false){
    node.innerHTML=art+'<div class="badges">'+reactionBadge(m)+marks.map(x=>'<span class="pill '+(x=='LTX'?'gold':'blue')+'">'+x+'</span>').join('')+'</div>'+(count>1?'<span class="parts">'+(split===count?count+' 分片':count+' 个文件')+'</span>':'')+'<button class="heart '+(users[m.key]?'on':'')+'" title="收藏">'+ic('heart')+'</button><button title="播放" class="quick">'+ic('play')+'</button>'+bar+'</div><div class="foot"><b>'+e(m.code||m.files[0].name.split('.').pop().toUpperCase())+'</b><span>'+e(m.year||gb(m.size))+'</span></div><div class="caption">'+e(title(m))+'</div>';
    node.onclick=ev=>{if(ev.target.closest('.heart'))fav(m.key);else if(ev.target.closest('.quick'))play(m);else details(m)};
   }
-  node.onkeydown=ev=>{if(ev.key=='Enter'&&ev.target==node)node.click()};wall.append(node);
+  node.onkeydown=ev=>{if(ev.key=='Enter'&&ev.target==node)node.click()};
+  const next=wall.children[i-low];
+  wall.insertBefore(node,next||null);
  }
 }
 document.addEventListener('error',ev=>{if(ev.target.tagName=='IMG')ev.target.remove()},true);
@@ -153,7 +256,7 @@ function closeModal(){if($('#qr'))Account.stop();modal.hidden=shade.hidden=true;
 const head=title=>'<div class="row"><h2>'+e(title)+'</h2><div class="stretch"></div><button class="close">'+ic('close')+'</button></div>';
 function details(m){
  selected=m.key;const t=m.meta||{},h=progress(m);
- const art=!test?'<div class="poster" style="min-height:0"><img alt="" src="/pic/full/'+encodeURIComponent(m.key)+'?v='+cacheVer+'"></div>':'';
+ const art=!test?'<div class="poster" style="min-height:0"><img alt="" src="/pic/full/'+encodeURIComponent(m.key)+'?v='+cacheVer+'.'+(m.imageVersion||0)+'"></div>':'';
  const actorChip=(n,kind)=>'<button class="chip" data-kind="'+kind+'" data-actor="'+e(n)+'" title="查看 Wiki 演员作品"><span class="face">'+(!test?'<img alt="" src="/pic/actor/'+encodeURIComponent(n)+'">':'')+'</span>'+e(n)+'</button>';
  const chips=(t.cast||[]).map(n=>actorChip(n,'cast')).join('');
  let related=list.filter(x=>x.key!=m.key&&((t.series&&t.series==x.meta?.series)||x.cast.some(c=>m.cast.includes(c)))).slice(0,8);
@@ -189,7 +292,7 @@ function settingsPage(){
  row('图片缓存上限','打开程序及批量缓存结束后检查容量。','<select id="limit">'+opts({0:'不限制',1:'1 GB',2:'2 GB',5:'5 GB',10:'10 GB',20:'20 GB'})+'</select>')+
  row('本地数据备份','保存片库清单、手动匹配、收藏、喜好标记及进度。',b('backup','备份'))+
  row('播放历史','仅清除本地的播放时间和进度。',b('clearHistory','清空记录'))+
- '<h3>115 Local　1.8.0</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。LTX 优先，同级别按大小选择。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
+ '<h3>115 Local　1.9.2</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。LTX 优先，同级别按大小选择。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
  $('#limit').value=settings.limit??5;$('#limit').onchange=()=>{settings.limit=+$('#limit').value;save()};
  $('#auto').onclick=()=>{settings.auto=!settings.auto;save();settingsPage()};
  $('#lang').onclick=()=>{settings.orig=!settings.orig;save();draw(true);settingsPage()}

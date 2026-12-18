@@ -14,10 +14,17 @@ const monthNow=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMo
 function updateStatus(){
  if(!notice)return;
  const {state:s,busy,phase}=notice;
- $('#feedBtn').textContent=busy?'更新中…':'更新中心';
+ $('#feedBtn').textContent=notice.fetchingArchive?'补齐历史…':busy?'更新中…':'更新中心';
  if(!$('#feedPanel'))return;
  $('#feedPanel').querySelectorAll('[data-job]').forEach(b=>b.disabled=busy);
- $('#feedStop').hidden=!busy;
+ $('#feedStop').hidden=!busy||notice.fetchingArchive;
+ const active=s.archiveMode==='pending',done=s.archiveMode==='done';
+ $('#archiveState').textContent=[s.archive,s.archiveMode==='paused'?'已暂停':s.archiveError].filter(Boolean).join(' · ');
+ $('#archiveStart').hidden=done||(active&&!s.archiveError);
+ $('#archiveStart').disabled=busy;
+ $('#archiveStart').textContent=s.archiveMode==='bundled'?'重新核对历史归档':s.archiveMode?'继续获取':'获取历史资料';
+ $('#archivePause').hidden=!active;
+ $('#archivePause').disabled=false;
  $('#feedText').textContent=busy?phase:(s.reports||'可使用现有资料离线浏览。');
  $('#feedAuto').checked=s.auto;$('#feedZh').checked=s.translateAuto;
  for(const id of ['works','pool','translate','avatars'])$('#sync'+id).textContent=s[id]||'尚未更新';
@@ -28,6 +35,7 @@ function center(){
  const job=(id,title,info,label,add='')=>'<div class="feedItem"><b>'+title+'</b><time id="sync'+id+'"></time><p>'+info+'</p><div class="row">'+add+'<button data-job="'+id+'">'+label+'</button></div></div>';
  openModal(head('Wiki 更新中心')+'<div id="feedPanel"><p id="feedLast"></p><div class="row actions"><button class="primary" data-job="all">'+ic('sync')+'立即更新全部</button><button id="feedStop" hidden>停止更新</button></div>'+
  '<div id="feedText" role="status"></div>'+
+ '<div class="feedItem"><b>avdanyu 历史资料</b><p id="archiveState"></p><p>日常只需更新近期作品。手动核对历史归档可能需要数小时，可暂停或续传。</p><div class="row"><button data-job="archive" id="archiveStart">获取历史资料</button><button data-job="pauseArchive" id="archivePause" hidden>暂停获取</button></div></div>'+
  job('works','作品与封面资料','当前月检查新作品。指定月份可扫描整月，已有数据只补缺失字段。','更新所选月','<input id="feedMonth" type="month" value="'+monthNow()+'">')+
  job('pool','LTX 公开资源','合并新链接并同步撤回记录。不会自动下载或上传你的资料。','刷新资源池')+
  job('translate','中文标题','待处理 <span id="zhLeft">—</span> 条。每次最多 300 条。仅将资料源的公开标题发送到 Google 翻译。','补充翻译')+

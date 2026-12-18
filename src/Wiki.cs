@@ -159,6 +159,7 @@ partial class Wiki
         var parsed = CloudPlan.Parse(url);
         return parsed?.type is "ED2K" or "磁力" ? parsed : null;
     }
+    static string IdList(int[] ids) => string.Join(",", ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     public WikiPage Read(Dictionary<string, Movie> library, WikiQuery query, int page)
     {
         lock (gate)
@@ -170,23 +171,39 @@ partial class Wiki
             if (last != query) Filter(db, query);
             int pages = Math.Max(1, (matches.Count + PageSize - 1) / PageSize);
             page = Math.Clamp(page, 1, pages);
-            using var doc = Cmd(db, "select code,extra,coalesce((select doc from ref.works where id=$p0),(select doc from supplement where id=$p0)) from listing where id=$p0", 0);
-            using var resources = Cmd(db, "select rid,source,link from resources where id=$p0 order by bytes desc,rid", 0);
-            List<WikiCard> rows = [];
-            foreach (int i in matches.Skip((page - 1) * PageSize).Take(PageSize))
+            int[] ids = matches.Skip((page - 1) * PageSize).Take(PageSize).ToArray();
+            List<WikiCard> rows = new(ids.Length);
+            if (ids.Length > 0)
             {
-                List<WikiLink> links = [];
-                resources.Parameters[0].Value = i;
-                using (var r = resources.ExecuteReader()) while (r.Read())
+                // Only internal integer IDs enter these two fixed-size page queries.
+                var keys = IdList(ids);
+                Dictionary<int,List<WikiLink>> links = [];
+                using (var cmd = Cmd(db, $"select id,rid,source,link from resources where id in ({keys}) order by id,bytes desc,rid"))
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
                     {
-                        var x = Parse(r.GetString(2)); if (x == null) continue;
-                        links.Add(new(r.GetInt32(0), r.GetString(1), x.type, x.size, x.type == "磁力" && x.title.StartsWith("磁力链接") ? "" : x.title, CloudPlan.Digest(x.identity)));
+                        var x = Parse(r.GetString(3)); if (x == null) continue;
+                        int id = r.GetInt32(0);
+                        if (!links.TryGetValue(id, out var group)) links[id] = group = [];
+                        group.Add(new(r.GetInt32(1), r.GetString(2), x.type, x.size, x.type == "磁力" && x.title.StartsWith("磁力链接") ? "" : x.title, CloudPlan.Digest(x.identity)));
                     }
-                doc.Parameters[0].Value = i;
-                using var rd = doc.ExecuteReader(); rd.Read();
-                var m = JsonSerializer.Deserialize<Meta>(rd.GetString(2))!;
-                if (m.mid != i) throw new InvalidDataException();
-                rows.Add(new(m, rd.GetString(0), owned.GetValueOrDefault(i, ""), ambiguous.Contains(i), rd.GetBoolean(1), links));
+                }
+                Dictionary<int,WikiCard> cards = [];
+                using var doc = Cmd(db, $"""
+                    select l.id,l.code,l.extra,coalesce(w.doc,s.doc) from listing l
+                    left join ref.works w on w.id=l.id left join supplement s on s.id=l.id
+                    where l.id in ({keys})
+                    """);
+                using var rd = doc.ExecuteReader();
+                while (rd.Read())
+                {
+                    int id = rd.GetInt32(0);
+                    var m = JsonSerializer.Deserialize<Meta>(rd.GetString(3))!;
+                    if (m.mid != id) throw new InvalidDataException();
+                    cards[id] = new(m, rd.GetString(1), owned.GetValueOrDefault(id, ""), ambiguous.Contains(id), rd.GetBoolean(2), links.GetValueOrDefault(id) ?? []);
+                }
+                foreach (int id in ids) rows.Add(cards[id]);
             }
             return new(total, matches.Count, page, pages, owned.Count, available, rows, hits, have, miss, unsure);
         }

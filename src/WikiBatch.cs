@@ -20,27 +20,34 @@ partial class Wiki
     public static IEnumerable<WikiWork> ReadWorks(WikiSelection selection, CancellationToken ct)
     {
         using var db = Open();
-        using var cmd = Cmd(db, """
-            select l.code,r.rid,r.source,r.link from listing l
-            join resources r on r.id=l.id where l.id=$p0 order by r.bytes desc,r.rid
-            """, 0);
-        foreach (int mid in selection.ids)
+        // Fetch bounded groups, restore the exact captured order before ranking.
+        foreach (var ids in selection.ids.Chunk(128))
         {
             ct.ThrowIfCancellationRequested();
-            cmd.Parameters[0].Value = mid;
-            using var r = cmd.ExecuteReader();
-            string code = "";
-            List<WikiResource> links = [];
-            while (r.Read())
+            using var cmd = Cmd(db, $"""
+                select r.id,l.code,r.rid,r.source,r.link from resources r
+                join listing l on l.id=r.id where r.id in ({IdList(ids)})
+                order by r.id,r.bytes desc,r.rid
+                """);
+            Dictionary<int,WikiWork> batch = [];
+            using (var r = cmd.ExecuteReader())
             {
-                ct.ThrowIfCancellationRequested();
-                code = r.GetString(0);
-                if (Parse(r.GetString(3)) is { } link)
-                    links.Add(new(r.GetInt32(1), link, r.GetString(2).StartsWith("LTX", StringComparison.OrdinalIgnoreCase)));
+                while (r.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (Parse(r.GetString(4)) is not { } link) continue;
+                    int mid = r.GetInt32(0);
+                    if (!batch.TryGetValue(mid, out var work))
+                    {
+                        string code = r.GetString(1);
+                        selection.movies.TryGetValue(selection.owned.GetValueOrDefault(mid, code), out var movie);
+                        batch[mid] = work = new(mid, code, movie, []);
+                    }
+                    work.resources.Add(new(r.GetInt32(2), link, r.GetString(3).StartsWith("LTX", StringComparison.OrdinalIgnoreCase)));
+                }
             }
-            if (links.Count == 0) continue;
-            selection.movies.TryGetValue(selection.owned.GetValueOrDefault(mid, code), out var movie);
-            yield return new(mid, code, movie, links);
+            foreach (int mid in ids)
+                if (batch.TryGetValue(mid, out var work)) yield return work;
         }
     }
 }

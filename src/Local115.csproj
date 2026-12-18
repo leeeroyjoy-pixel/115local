@@ -2,7 +2,7 @@
  <PropertyGroup>
   <ApplicationIcon>app.ico</ApplicationIcon>
   <Product>115 Local</Product>
-  <Version>1.8.0</Version>
+  <Version>1.9.2</Version>
   <OutputType>WinExe</OutputType>
   <TargetFramework>net8.0-windows</TargetFramework>
   <UseWPF>true</UseWPF>
@@ -19,6 +19,14 @@
   <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="8.0.22" />
   <PackageReference Include="SQLitePCLRaw.provider.winsqlite3" Version="2.1.11" />
   <PackageReference Include="HtmlAgilityPack" Version="1.11.72" />
+  <EmbeddedResource Include="catalog.sql;wiki.sql;base.json" />
   <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
  </ItemGroup>
+ <Target Name="ReducePublishFiles" AfterTargets="ComputeFilesToPublish">
+  <ItemGroup>
+   <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+     Condition="('%(ResolvedFileToPublish.Extension)' == '.xml' and $([System.String]::Copy('%(ResolvedFileToPublish.Filename)').StartsWith('Microsoft.Web.WebView2.'))) or
+                ('$(RuntimeIdentifier)' == 'win-x64' and '%(ResolvedFileToPublish.Filename)' == 'WebView2Loader' and '%(ResolvedFileToPublish.RelativePath)' != 'WebView2Loader.dll')" />
+  </ItemGroup>
+ </Target>
 </Project>

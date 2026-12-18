@@ -88,10 +88,11 @@ class Library
     public Dictionary<string, Movie> all = new();
     public List<Video> videos = [];
     public Dictionary<string, string> makers = Paths.Json<Dictionary<string, string>>("makers.json");
+    internal const string Schema = "CREATE TABLE IF NOT EXISTS prefs(k text primary key,v text);CREATE TABLE IF NOT EXISTS updates(k text primary key,doc text);";
     public Library()
     {
         db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Paths.Data("library.db"), Pooling = false }.ToString()); db.Open();
-        Exec("PRAGMA journal_mode=WAL;PRAGMA busy_timeout=5000;CREATE TABLE IF NOT EXISTS prefs(k text primary key,v text);CREATE TABLE IF NOT EXISTS updates(k text primary key,doc text);ATTACH DATABASE $a AS ref", Paths.Data("catalog.db"));
+        Exec("PRAGMA journal_mode=WAL;PRAGMA busy_timeout=5000;" + Schema + "ATTACH DATABASE $a AS ref", Paths.Data("catalog.db"));
         var wiki = Paths.Data("wiki.db");
         if (File.Exists(wiki))
         {
@@ -102,7 +103,7 @@ class Library
             }
             catch (SqliteException e) { Paths.Log($"Wiki supplement unavailable ({e.SqliteErrorCode})"); }
         }
-        if (Get("snapshot") == null) Set("snapshot", Paths.Read("seed.json"));
+        if (Scalar("select 1 from prefs where k=$a", "snapshot") == null) Set("snapshot", Paths.Read("seed.json"));
     }
     SqliteCommand Cmd(string sql, params object[] vals)
     {
@@ -177,38 +178,119 @@ class Library
         }
         return urls.Concat(urls.Where(x => x.Contains("/digital/video/")).Select(x => x.Replace("/digital/video/", "/mono/movie/adult/"))).Distinct().Take(6).ToArray();
     }
-    public void Load()
+    // Keep each IN list below the parameter limit of older Windows SQLite builds.
+    void ReadKeys(string query, IEnumerable<string> values, Action<string, string> add)
     {
-        var snapshot = JsonSerializer.Deserialize<List<Video>>(Get("snapshot")!)!;
-        var map = JsonSerializer.Deserialize<Dictionary<string, string>>(Get("manual") ?? "{}")!;
-        var customMeta = JsonSerializer.Deserialize<Dictionary<string, Meta>>(Get("nfo") ?? "{}")!;
-        var result = new Dictionary<string, Movie>();
-        foreach (var f in snapshot)
+        lock (db)
         {
-            Codes.Parse(f);
-            var key = f.code == "" ? "file-" + f.id : f.code;
-            if (!result.TryGetValue(key, out var m)) result[key] = m = new() { code = f.code, key = key };
-            m.files.Add(f);
+            foreach (var keys in values.Chunk(400))
+            {
+                using var cmd = db.CreateCommand();
+                var names = new string[keys.Length];
+                for (int i = 0; i < keys.Length; i++)
+                    cmd.Parameters.AddWithValue(names[i] = "$k" + i, keys[i]);
+                cmd.CommandText = query.Replace("@keys", string.Join(',', names));
+                using var rows = cmd.ExecuteReader();
+                while (rows.Read()) add(rows.GetString(0), rows.GetString(1));
+            }
         }
-        foreach (var m in result.Values)
+    }
+
+    void Resolve(IEnumerable<Movie> movies)
+    {
+        var manual = JsonSerializer.Deserialize<Dictionary<string, string>>(Get("manual") ?? "{}")!;
+        var nfos = JsonSerializer.Deserialize<Dictionary<string, Meta>>(Get("nfo") ?? "{}")!;
+        var work = movies.Select(m => {
+            m.manual = manual.GetValueOrDefault(m.key);
+            string code = m.manual?.Split('|')[0] ?? m.code;
+            return (m, code, key: code.Length == 0 ? "" : Codes.Key(code));
+        }).ToArray();
+        var matches = work.Select(x => x.key).Where(k => k.Length >= 2).Distinct()
+            .ToDictionary(k => k, _ => new List<Meta>());
+        void Add(string key, string doc)
         {
-            bool letters = m.files.Any(x => Regex.IsMatch(x.tail, @"^[-_]?[ABDE](?![A-Z0-9])"));
-            foreach (var f in m.files) f.part = Codes.Part(f.tail, letters);
-            m.files = m.files.OrderBy(x => Codes.Order(x.part)).ThenByDescending(x => x.ltx).ThenByDescending(x => x.bytes).ToList();
-            var code = m.code;
-            if (map.TryGetValue(m.key, out string? alt)) { m.manual = alt; code = alt.Split('|')[0]; }
-            var found = Find(code); m.candidates = found.Count;
-            m.meta = found.Count == 1 ? found[0] : found.FirstOrDefault(z => alt == code + "|" + z.mid);
-            if (customMeta.TryGetValue(m.key, out var nfo)) { m.meta = nfo; m.manual = "NFO"; }
+            var list = matches[key];
+            if (list.Count < 15) list.Add(JsonSerializer.Deserialize<Meta>(doc)!);
+        }
+        // Same precedence, candidate order and cap as Find. Only misses fall through.
+        ReadKeys("select c.k,w.doc from ref.codes c join ref.works w on w.id=c.id where c.k in (@keys) order by c.k,w.id", matches.Keys, Add);
+        IEnumerable<string> Missing() => matches.Keys.Where(k => matches[k].Count == 0);
+        if (hasSupplement) ReadKeys("select k,doc from wiki.supplement where k in (@keys)", Missing(), Add);
+        ReadKeys("select k,doc from updates where k in (@keys)", Missing(), Add);
+
+        foreach (var (m,code,key) in work)
+        {
+            if (matches.TryGetValue(key, out var found))
+            {
+                m.candidates = found.Count;
+                m.meta = found.Count == 1 ? found[0] : found.FirstOrDefault(z => m.manual == code + "|" + z.mid);
+            }
+            if (nfos.TryGetValue(m.key, out var nfo)) { m.meta = nfo; m.manual = "NFO"; }
+        }
+        var aliases = new Dictionary<string,string[]>();
+        ReadKeys("select name,items from ref.aliases where name in (@keys)",
+            work.SelectMany(x => x.m.meta?.cast ?? []).Distinct(),
+            (name,items) => aliases[name] = JsonSerializer.Deserialize<string[]>(items)!);
+        HashSet<string>? covers = null;
+        if (work.Length > 16 && Directory.Exists(Paths.Data("covers")))
+        {
+            try { covers = Directory.EnumerateFiles(Paths.Data("covers"), "*.jpg").ToHashSet(StringComparer.OrdinalIgnoreCase); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        foreach (var (m,code,_) in work)
+        {
             if (m.meta != null)
             {
-                m.aliases = m.meta.cast.SelectMany(n => JsonSerializer.Deserialize<string[]>((string?)Scalar("select items from ref.aliases where name=$a", n) ?? "[]")!).Distinct().ToArray();
+                m.aliases = m.meta.cast.SelectMany(n => aliases.GetValueOrDefault(n) ?? []).Distinct().ToArray();
+                m.covers = Covers(m.meta, code);
             }
-            m.covers = Covers(m.meta, code);
-            if (m.meta == null && Regex.IsMatch(m.files[0].sha1, "^[A-Fa-f0-9]{40}$")) m.covers = ["https://static.115.com/video/" + m.files[0].sha1.ToUpperInvariant() + ".jpg"];
-            m.custom = File.Exists(Pictures.Custom(m.key));
+            else if (Regex.IsMatch(m.files[0].sha1, "^[A-Fa-f0-9]{40}$"))
+                m.covers = ["https://static.115.com/video/" + m.files[0].sha1.ToUpperInvariant() + ".jpg"];
+            m.custom = covers == null ? File.Exists(Pictures.Custom(m.key)) : covers.Count > 0 && covers.Contains(Pictures.Custom(m.key));
         }
-        videos = snapshot; all = result;
+    }
+
+    readonly object reload = new();
+    public void Load()
+    {
+        lock (reload)
+        {
+            var snapshot = JsonSerializer.Deserialize<List<Video>>(Get("snapshot")!)!;
+            var result = new Dictionary<string,Movie>(snapshot.Count);
+            // Reuse only filename-derived fields. Paths, sizes and part grouping may change.
+            var previous = new Dictionary<string,Video>(videos.Count);
+            foreach (var item in videos) previous[item.id] = item;
+            foreach (var f in snapshot)
+            {
+                if (previous.TryGetValue(f.id, out var old) && old.name == f.name)
+                    (f.code, f.tail) = (old.code, old.tail);
+                else Codes.Parse(f);
+                var key = f.code == "" ? "file-" + f.id : f.code;
+                if (!result.TryGetValue(key, out var m)) result[key] = m = new() { code = f.code, key = key };
+                m.files.Add(f);
+            }
+            foreach (var m in result.Values)
+            {
+                bool letters = m.files.Any(x => Regex.IsMatch(x.tail, @"^[-_]?[ABDE](?![A-Z0-9])"));
+                foreach (var f in m.files) f.part = Codes.Part(f.tail, letters);
+                if (m.files.Count > 1)
+                    m.files = m.files.OrderBy(x => Codes.Order(x.part)).ThenByDescending(x => x.ltx).ThenByDescending(x => x.bytes).ToList();
+            }
+            Resolve(result.Values);
+            videos = snapshot; all = result;
+        }
+    }
+    // Wiki.Capture holds on to the old dictionary during batch downloads.
+    // Publish a replacement instead of mutating that snapshot in place.
+    void ReloadMovie(string key)
+    {
+        lock (reload)
+        {
+            if (!all.TryGetValue(key, out var old)) return;
+            var next = new Movie { key = key, code = old.code, files = old.files };
+            Resolve([next]);
+            all = new(all) { [key] = next };
+        }
     }
     public void ImportNfo(string key, string path)
     {
@@ -225,13 +307,13 @@ class Library
         {
             if (File.Exists(file) && new FileInfo(file).Length < 15728640) { try { File.WriteAllBytes(Pictures.Custom(key), Pictures.Shrink(File.ReadAllBytes(file), 1200)); } catch { } break; }
         }
-        Load();
+        ReloadMovie(key);
     }
     public void Assign(string k, string code)
     {
         var nfos = JsonSerializer.Deserialize<Dictionary<string, Meta>>(Get("nfo") ?? "{}")!; if (nfos.Remove(k)) Set("nfo", JsonSerializer.Serialize(nfos));
         var map = JsonSerializer.Deserialize<Dictionary<string, string>>(Get("manual") ?? "{}")!;
         if (code == "") map.Remove(k); else map[k] = code;
-        Set("manual", JsonSerializer.Serialize(map)); Load();
+        Set("manual", JsonSerializer.Serialize(map)); ReloadMovie(k);
     }
 }
