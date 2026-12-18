@@ -1,0 +1,67 @@
+<Window x:Class="Local115.Mosaic"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="115 Local  ·  随机多宫格" Background="#090D14" Foreground="#EDF4FF"
+    WindowStartupLocation="CenterScreen" MinWidth="976" MinHeight="540"
+    FontFamily="Segoe UI, Microsoft YaHei UI" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Background" Value="#1D2635"/>
+            <Setter Property="Foreground" Value="#D7E3F5"/>
+            <Setter Property="Padding" Value="11,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="3,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#385584"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".75"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".38"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="#111824" Padding="18,12,14,12">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <UniformGrid Rows="2" Columns="2" Height="23" Width="23" Margin="0,0,10,0">
+                        <Border Margin="1" Background="#81C3FF" CornerRadius="2"/>
+                        <Border Margin="1" Background="#5288D2" CornerRadius="2"/>
+                        <Border Margin="1" Background="#5288D2" CornerRadius="2"/>
+                        <Border Margin="1" Background="#81C3FF" CornerRadius="2"/>
+                    </UniformGrid>
+                    <TextBlock Text="随机多宫格" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold" Margin="0,0,19,0"/>
+                    <Button Name="Two" Content="2 × 2" Click="LayoutClick" Tag="2" ToolTip="两列两行"/>
+                    <Button Name="Three" Content="3 × 2" Click="LayoutClick" Tag="3" ToolTip="三列两行"/>
+                    <Button Name="Four" Content="4 × 2" Click="LayoutClick" Tag="4" ToolTip="四列两行"/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Name="PauseAll" Click="TogglePause" Content="全部暂停" ToolTip="空格"/>
+                    <Button Name="Sound" Click="ToggleSound" Content="静音" ToolTip="M · 仅一路声音"/>
+                    <Button Name="Full" Click="ToggleFull" Content="全屏" ToolTip="F · Esc 退出"/>
+                    <Button Name="Shuffle" Click="ShuffleClick" Background="#85C5FF" Foreground="#0E233A" FontWeight="SemiBold" Padding="15,8" Content="换一批" ToolTip="R · 只换未固定的格子"/>
+                </StackPanel>
+                <TextBlock Name="Scope" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#9CAFC5" Margin="16,0,5,0"/>
+            </DockPanel>
+        </Border>
+        <DockPanel DockPanel.Dock="Bottom" Margin="16,1,16,9">
+            <TextBlock Name="Stats" DockPanel.Dock="Right" Foreground="#90A3BF" VerticalAlignment="Center" Margin="14,0,0,0"/>
+            <TextBlock Name="Hint" Foreground="#A8BCD6" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <Grid Name="Wall" Margin="6">
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+        </Grid>
+    </DockPanel>
+</Window>

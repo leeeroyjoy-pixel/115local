@@ -8,6 +8,12 @@ partial class MainWindow
     TidyRun? tidy;
     readonly Dictionary<string, TFile> tidyDirs = new() { { "0", TidyRules.Root } };
     bool tidyBusy;
+    readonly string demoLogs = Path.Combine(Paths.Root, "build", "tidy-demo", Guid.NewGuid().ToString("N"));
+    void PublishTidy(TidyRun scan, bool continued)
+    {
+        Send("tidyList", new { scan.token, scan.files, scan.folders, scan.skipped, scan.nohash, scan.expires, count = scan.rows.Count, continued });
+        foreach (var batch in scan.rows.Chunk(250)) Send("tidyRows", batch);
+    }
     async Task Organize(string op, string key, string arg)
     {
         bool Pending() => !verify && TidyRun.HasPending(tidyLogs);
@@ -38,11 +44,10 @@ partial class MainWindow
                 }
                 tidy = null;
                 var opt = JsonSerializer.Deserialize<TOptions>(arg) ?? throw new Exception("请检查选项");
-                var scan = new TidyRun(api, root, opt, tidyLogs);
+                var scan = new TidyRun(api, root, opt, verify ? demoLogs : tidyLogs);
                 await scan.Scan(Report, ct);
                 tidy = scan;
-                Send("tidyList", new { scan.token, scan.files, scan.folders, scan.skipped, scan.nohash, scan.expires, count = scan.rows.Count });
-                foreach (var batch in scan.rows.Chunk(250)) Send("tidyRows", batch);
+                PublishTidy(scan, false);
                 return;
             }
             if (op == "tidyAudit")
@@ -74,14 +79,21 @@ partial class MainWindow
             }
             if (op == "tidyApply")
             {
-                await run.Execute(key, arg, Report, ct);
-                message = "全部 " + run.verified + " 步已核验。请重新扫描后再整理其他类别。";
+                var next = await run.Execute(key, arg, Report, ct);
+                PublishTidy(next, true);
+                tidy = next;
+                message = $"已核验 {run.verified} 步，所有类别已更新。" +
+                    (next.rows.Any(r => r.action != "") ? "可直接继续核对其他类别。" : "当前没有待执行的建议。");
             }
         }
         catch (Exception ex)
         {
             message = ex switch { OperationCanceledException => ct.IsCancellationRequested ? "已停止" : "115 连接超时", IOException => "无法写入记录或另一个窗口正在整理，请检查日志目录", _ => ex.GetType() == typeof(Exception) ? ex.Message : "操作未完成，请检查 115 登录和网络后重试" };
-            if (tidy?.used == true) message += $" · 已核验 {tidy.verified} / {tidy.plan!.steps.Length} 步，其余未核实或未执行。";
+            if (tidy?.used == true)
+                {
+                    message += $" · 已核验 {tidy.verified} / {tidy.plan!.steps.Length} 步。";
+                    message += Pending() ? "请先只读复核。" : "请重新扫描后继续。";
+                }
         }
         finally
         {

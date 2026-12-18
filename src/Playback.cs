@@ -24,7 +24,10 @@ sealed class Relay : IDisposable
     public Relay(Library lib) { this.lib = lib; socket.Start(); Base = "http://127.0.0.1:" + ((IPEndPoint)socket.LocalEndpoint).Port + "/" + secret + "/"; _ = Loop(); }
     public async Task<string> Prepare(Video file)
     {
-        var info = await Drive.Stream(lib, file); links[file.id] = info;
+        var token = stop.Token;
+        var info = await Drive.Stream(lib, file, token);
+        token.ThrowIfCancellationRequested();
+        links[file.id] = info;
         return Base + file.id + (info.Original ? "/movie.mp4" : "/video.m3u8");
     }
     async Task Loop()
@@ -59,7 +62,7 @@ sealed class Relay : IDisposable
             if (((int)resp.StatusCode is 401 or 403 or 410) && orig)
             {
                 var v = lib.videos.First(x => x.id == id);
-                links[id] = await Drive.Stream(lib, v);
+                links[id] = await Drive.Stream(lib, v, token);
                 using var retry = await Drive.Request(links[id], range, token); await Send(retry); return;
             }
             await Send(resp);
@@ -115,11 +118,18 @@ class Engine : IDisposable
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int mpv_command(IntPtr h, IntPtr args);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void mpv_terminate_destroy(IntPtr h);
     IntPtr h;
-    public Engine(IntPtr wid, bool test = false)
+    public Engine(IntPtr wid, bool test = false, bool mosaic = false)
     {
         h = mpv_create(); if (h == 0) throw new Exception("播放器未能初始化");
         void Opt(string k, string v) => mpv_set_option_string(h, k, v);
         Opt("config", "no"); Opt("load-scripts", "no"); Opt("ytdl", "no"); Opt("terminal", "no"); Opt("keep-open", "yes"); Opt("sub-auto", "no"); Opt("audio-file-auto", "no"); Opt("network-timeout", "30"); Opt("cache", "yes"); Opt("demuxer-max-bytes", "80MiB");
+        if (mosaic)
+        {
+            Opt("mute", "yes"); Opt("loop-file", "inf"); Opt("vd-lavc-threads", "2");
+            Opt("demuxer-max-bytes", "12MiB"); Opt("demuxer-max-back-bytes", "2MiB");
+            Opt("demuxer-readahead-secs", "4"); Opt("cache-secs", "4"); Opt("osd-level", "0");
+            Opt("input-vo-keyboard", "no"); Opt("input-cursor", "no");
+        }
         if (!test) { Opt("wid", wid.ToString()); Opt("hwdec", "auto-safe"); Opt("input-default-bindings", "no"); }
         else { Opt("vo", "null"); Opt("ao", "null"); Opt("mute", "yes"); }
         if (mpv_initialize(h) < 0) { Dispose(); throw new Exception("初始化播放组件失败"); }

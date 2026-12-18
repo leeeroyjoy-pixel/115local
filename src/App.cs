@@ -26,7 +26,7 @@ partial class MainWindow : Window
     {
         SourceInitialized += (_, _) => { try { int on = 1; DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, 20, ref on, 4); } catch { } };
         verify = test;
-        Title = "115 Local   ·   私人电影库   ·   1.6.1"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
+        Title = "115 Local   ·   私人电影库   ·   1.7.1"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
         var area = SystemParameters.WorkArea; Width = Math.Min(Width, area.Width * 0.94); Height = Math.Min(Height, area.Height * 0.94);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(13, 16, 24)); Content = view;
@@ -126,7 +126,7 @@ partial class MainWindow : Window
         if (op == "wikiRead") { await WikiRead(req, key, arg); return; }
         if (verify)
         {
-            if (op is "tidyBrowse" or "tidyScan" or "tidyPlan") { await Organize(op, key, arg); return; }
+            if (op is "tidyBrowse" or "tidyScan" or "tidyPlan" or "tidyApply") { await Organize(op, key, arg); return; }
             if (op == "cloudPreview" && key == "drafts" && Queue.Items.Count > 0)
             {
                 var stage = Queue.Items.ToList();
@@ -142,6 +142,7 @@ partial class MainWindow : Window
             }
             return;
         }
+        if (op == "mosaic") { OpenMosaic(req); return; }
         if (op == "login") { await Login115(key, arg); return; }
         if (op.StartsWith("tidy")) { await Organize(op, key, arg); return; }
         if (op == "cancelLogin") { if (loginId == key) task?.Cancel(); return; }
@@ -235,6 +236,7 @@ class App : Application
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_winsqlite3());
         if (args.Contains("--init-empty")) return FirstRun.Initialize();
         if (args.Contains("--tidy-test") || args.Contains("--tidy-read-test")) return TidyTest.Run(args.Contains("--tidy-read-test")).GetAwaiter().GetResult();
+        if (args.Contains("--mosaic-test")) return Mosaic.Test(args.Contains("--render-grid"), args.Contains("--small-pool"));
         if (args.Contains("--offline-feed-test")) return LiveStore.OfflineTest();
         if (args.Contains("--fill-translations")) return LiveStore.Fill().GetAwaiter().GetResult();
         if (args.Contains("--feed-first")) return LiveStore.First().GetAwaiter().GetResult();

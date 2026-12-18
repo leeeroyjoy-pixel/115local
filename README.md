@@ -2,9 +2,17 @@
 
 Windows x64 个人影音库客户端。用 115 账号同步网盘文件，按电影墙浏览作品，核对 Wiki 的拥有状态，管理云下载和云端整理。
 
+## 连续整理（1.7.1）
+
+扫描一次后可在多个类别勾选候选项，逐类核对执行。核验成功后自动更新各类建议，保留未变化的勾选。清洗文件名后可以直接继续检查完全重复内容。
+
+## 随机多宫格（1.7.0）
+
+在电影墙点击「随机多宫格」，选择全部影片或当前筛选。可切换 2×2、3×2、4×2 布局。各格独立暂停、拖动进度、切换声音、固定与换片。「换一批」只更换未固定的作品，多宫格不改动单片播放进度。
+
 ## 下载安装
 
-**[下载 Windows x64 安装包 1.6.1](https://github.com/leeeroyjoy-pixel/115local/releases/download/v1.6.1/115Local-1.6.1-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/leeeroyjoy-pixel/115local/releases/tag/v1.6.1)
+**[下载 Windows x64 安装包 1.7.1](https://github.com/leeeroyjoy-pixel/115local/releases/download/v1.7.1/115Local-1.7.1-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/leeeroyjoy-pixel/115local/releases/tag/v1.7.1)
 
 安装包已包含 .NET 8，首次启动前自动创建空片库。安装向导默认联网下载并校验可选的 libmpv 播放组件，可稍后重跑安装包补装。需安装 Microsoft Edge WebView2 运行时。安装程序未做代码签名。
 

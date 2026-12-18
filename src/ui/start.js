@@ -8,6 +8,32 @@ $('#sync').onclick=()=>post('sync');
 $('#progress').onclick=()=>post('cancel');
 $('#filter').onclick=()=>{$('#filters').hidden=!$('#filters').hidden;$('#filter').classList.toggle('open',!$('#filters').hidden);draw(true)};
 $('#layout').onclick=()=>{settings.wide=!settings.wide;save();draw(true)};
+function mosaicOptions(){
+ const available=results.filter(m=>m.files?.length);
+ let filtered=available.length>0&&(mode!=='wall'&&mode!=='all'||!!search.value.trim()||Object.values(filters).some(Boolean));
+ let columns=[2,3,4].includes(settings.mosaicCols)?settings.mosaicCols:2;
+ const tile=n=>'<button data-cols="'+n+'"><span class="mDiagram" style="grid-template-columns:repeat('+n+',1fr)">'+'<i></i>'.repeat(n*2)+'</span><b>'+n+' × 2</b><small>'+n*2+' 路视频</small></button>';
+ openModal(head('随机多宫格')+'<div id="mPanel"><h3>选择布局</h3><div id="mLayouts">'+[2,3,4].map(tile).join('')+'</div>'+
+ '<h3>随机范围</h3><div id="mRange"><button id="mAll">全部影片 <small>'+fmt(list.length)+'</small></button><button id="mFiltered">当前筛选 <small>'+fmt(available.length)+'</small></button></div>'+
+ '<p id="mNote"></p><p>点击「固定」保留喜欢的影片，再点「换一批」只更换其他格子。点击「听音」切换声音。多宫格播放不改动单片观看进度。</p>'+
+ '<div class="row"><span class="stretch"></span><button class="primary" id="mOpen">开始随机播放</button></div></div>',true);
+ function refresh(){
+  const total=filtered?available.length:list.length,n=columns*2;
+  for(const b of $('#mLayouts').children)b.setAttribute('aria-pressed',+b.dataset.cols===columns);
+  $('#mAll').setAttribute('aria-pressed',!filtered);$('#mFiltered').setAttribute('aria-pressed',filtered);
+  $('#mFiltered').disabled=!available.length;$('#mOpen').disabled=!total;
+  $('#mNote').textContent=!total?'请先登录并同步片库。':total<=n?'当前有 '+total+' 部不同作品，将全部展示。若要换片，请扩大范围或减少格数。':'每屏随机播放 '+n+' 部不同作品，默认仅第一格有声。多路播放会增加带宽和解码负担。'
+ }
+ $('#mLayouts').onclick=ev=>{const b=ev.target.closest('button');if(b){columns=+b.dataset.cols;refresh()}};
+ $('#mAll').onclick=()=>{filtered=false;refresh()};$('#mFiltered').onclick=()=>{filtered=true;refresh()};
+ $('#mOpen').onclick=()=>{
+  const keys=filtered?available.map(m=>m.key):[];
+  settings.mosaicCols=columns;save();closeModal();
+  post('mosaic','','',{columns,filtered,keys})
+ };
+ refresh()
+}
+$('#mosaic').onclick=mosaicOptions;
 $('#dice').onclick=()=>{if(results.length)details(results[Math.floor(Math.random()*results.length)])};
 $('#blur').onclick=()=>{settings.blur=!settings.blur;applySettings();save()};
 $('#sort').onchange=()=>{if($('#sort').value=='shuffle')list.forEach(x=>x.rand=Math.random());settings.sort=$('#sort').value;save();filter()};
@@ -63,6 +89,10 @@ web.addEventListener('message',ev=>{
 });
 async function uiTest(){
  const info={};try{
+ $('#mosaic').click();$('#mLayouts button:last-child').click();
+ info.mosaic=$('#mLayouts').children.length===3&&$('#mLayouts button:last-child').getAttribute('aria-pressed')==='true'&&$('#mOpen').disabled===!list.length;
+ if(list.length){$('#mFiltered').click();info.mosaic=info.mosaic&&$('#mFiltered').getAttribute('aria-pressed')==='true'}
+ closeModal();
  if(!list.length){
   info.empty=!!$('#login115')&&!!$('#sync')&&!!$('#wikiNav')&&!!$('#cloudNav')&&!!$('#tidyNav');
   info.tidy=await window.tidyUITest();

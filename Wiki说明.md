@@ -58,6 +58,6 @@
 
 ## 资料位置与备份
 
-- 新版联网资料在 E:\115local\data\wiki14，原 1.3 的 catalog.db 与 wiki.db 保留在上一级。
+- 新版联网资料在 data\wiki14，原 1.3 的 catalog.db 与 wiki.db 保留在上一级。
 - 新的个人收藏、浏览历史、标签和搜索组合保存在 115 Local 的 library.db。没有读取旧 avdanyu 浏览器配置中的个人记录。
 - 完整备份请退出程序后复制整个 data 目录。设置中的个人片库备份只包含 library.db。个人资料与备份应妥善保管。

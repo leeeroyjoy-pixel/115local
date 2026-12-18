@@ -1,10 +1,10 @@
 #define Product "115 Local"
-#define AppVersion "1.6.1"
+#define AppVersion "1.7.1"
 [Setup]
 AppId={{D08C1817-AB38-49AE-9920-AE53E378D6C2}
 AppName={#Product}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.6.1.0
+VersionInfoVersion=1.7.1.0
 AppPublisher=leeeroyjoy-pixel
 AppPublisherURL=https://github.com/leeeroyjoy-pixel/115local
 AppSupportURL=https://github.com/leeeroyjoy-pixel/115local/issues
@@ -26,7 +26,7 @@ MinVersion=10.0.17763
 Compression=lzma2/normal
 SolidCompression=yes
 OutputDir=..\dist
-OutputBaseFilename=115Local-1.6.1-win-x64-Setup
+OutputBaseFilename=115Local-1.7.1-win-x64-Setup
 CloseApplications=no
 RestartApplications=no
 ArchiveExtraction=full

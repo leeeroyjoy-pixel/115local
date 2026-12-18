@@ -109,7 +109,7 @@ static class TidyRules
                 if (empty.Contains(f.id))
                 {
                     if (f.name is "云下载" or "星标" || f.star) Add("review", f, "特殊目录，保留");
-                    else Add("empty", f, "扫描为空，执行时将再次核对目录列表与详情", "trash", f.parent);
+                    else Add("empty", f, "当前清单中为空，执行时将再次核对目录列表与详情", "trash", f.parent);
                 }
                 continue;
             }

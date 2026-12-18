@@ -1,3 +1,4 @@
+.tPicked{font-size:11px;color:#88ead6;padding:1px 5px;border-radius:5px;background:#12362e}
 #tidyNav{background:#162a2c;color:#89dacf;margin-top:4px}
 #tidyNav.active{background:#20504c;color:#eafffb}
 body.tidyOpen #nav .active{background:none;color:#afb7c6;font-weight:400}

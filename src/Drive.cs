@@ -156,12 +156,12 @@ static partial class Drive
         ct.ThrowIfCancellationRequested();
         lib.Set("account", Account(s)); return files.Values.ToList();
     }
-    public static async Task<StreamInfo> Stream(Library lib, Video v)
+    public static async Task<StreamInfo> Stream(Library lib, Video v, CancellationToken ct = default)
     {
         var s = Current(lib);
-        var d = (await Query(Web + "category/get?cid=" + v.id, s)).json;
+        var d = (await Query(Web + "category/get?cid=" + v.id, s, cancel: ct)).json;
         if (!string.Equals(d.S("sha1"), v.sha1, StringComparison.OrdinalIgnoreCase) || d.S("pick_code") == "") throw new Exception("文件已变动，请重新同步");
-        var (p, token) = await Query(Web + "files/video?pickcode=" + Uri.EscapeDataString(d.S("pick_code")), s);
+        var (p, token) = await Query(Web + "files/video?pickcode=" + Uri.EscapeDataString(d.S("pick_code")), s, cancel: ct);
         var link = p.S("origin_file_url"); bool native = !string.IsNullOrEmpty(link);
         if (!native) link = p.S("video_url");
         if (!Uri.TryCreate(link, UriKind.Absolute, out var u) || u.Scheme != "https" || !(u.Host.EndsWith(".115.com") || u.Host == "115.com")) throw new Exception("暂无可用的 115 播放地址");

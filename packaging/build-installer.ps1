@@ -32,7 +32,7 @@ Invoke-Checked $compiler "/portable=1 /currentuser /verysilent /suppressmsgboxes
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 if (!$env:NUGET_PACKAGES) { $env:NUGET_PACKAGES = Join-Path $build 'packages' }
-dotnet publish .\src\Local115.csproj -c Release -r win-x64 --self-contained true -o $payload -p:Version=1.6.1 -p:DebugType=None -p:DebugSymbols=false --source https://api.nuget.org/v3/index.json
+dotnet publish .\src\Local115.csproj -c Release -r win-x64 --self-contained true -o $payload -p:Version=1.7.1 -p:DebugType=None -p:DebugSymbols=false --source https://api.nuget.org/v3/index.json
 if ($LASTEXITCODE) { throw 'Windows publish failed' }
 $files = Get-ChildItem -LiteralPath $payload -Recurse -File
 if ($files | Where-Object { $_.Extension -in '.db','.sqlite','.zip','.dpapi','.log','.csv','.pdb' -or $_.Name -match '^(libmpv-2.dll|seed.json|makers.json)$' }) {
@@ -50,10 +50,10 @@ foreach ($package in $deps.libraries.Keys) {
             ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $notices.FullName (($package -replace '/','-') + '-' + $_.Name)) }
     }
 }
-& "$build\Inno\ISCC.exe" /Q "/DCompilerFiles=$ToolCache" "/DPayload=$payload" "$PSScriptRoot\115Local-1.6.1.iss"
+& "$build\Inno\ISCC.exe" /Q "/DCompilerFiles=$ToolCache" "/DPayload=$payload" "$PSScriptRoot\115Local-1.7.1.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
 
-$exe = Join-Path $root 'dist\115Local-1.6.1-win-x64-Setup.exe'
+$exe = Join-Path $root 'dist\115Local-1.7.1-win-x64-Setup.exe'
 $test = Join-Path $build 'test install'
 $client = Join-Path $test 'release\115Local.exe'
 $flags = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /VERIFYSETUP=1 /NOICONS /DIR=""$test"""
@@ -79,10 +79,12 @@ foreach ($check in 'offline-feed','tidy-test') {
 if ($TestDesktop) {
     Invoke-Checked $client '--ui-test' 55
     $ui = Get-Content "$test\data\ui-test.txt" -Raw | ConvertFrom-Json
-    if (!$ui.empty -or !$ui.tidy -or $ui.error) { throw "New library UI failed: $($ui | ConvertTo-Json)" }
+    if (!$ui.empty -or !$ui.mosaic -or !$ui.tidy -or $ui.error) { throw "New library UI failed: $($ui | ConvertTo-Json)" }
     Invoke-Checked $client '--player-test' 40
     if ((Get-Content "$test\data\player-test.txt" -Raw) -notmatch 'PASS') { throw 'Playback failed' }
-    Write-Output 'PASS WebView2 empty library and offline two-part playback'
+    Invoke-Checked $client '--mosaic-test --render-grid' 65
+    if ((Get-Content "$test\data\mosaic-render.txt" -Raw) -notmatch 'PASS') { throw 'Multi-view playback failed' }
+    Write-Output 'PASS WebView2 empty library, two-part playback and 4/6/8 streams'
 }
 $hash = (Get-FileHash "$test\data\library.db").Hash
 Invoke-Checked $exe "$flags /MERGETASKS=""!player,!desktopicon"" /LOG=""$build\reinstall.log""" 120

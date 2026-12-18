@@ -2,16 +2,18 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 namespace Local115;
-class TidyRun(ITidy api, TFile root, TOptions opt, string logs)
+class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadline = null)
 {
     public readonly string token = Guid.NewGuid().ToString("N");
-    public readonly DateTime expires = DateTime.UtcNow.AddHours(24);
+    public readonly DateTime expires = deadline ?? DateTime.UtcNow.AddHours(24);
     public List<TRow> rows { get; private set; } = [];
     public int files, folders, skipped, nohash;
     public bool used;
     public TPlan? plan;
     readonly HashSet<string> excluded = new(opt.exclude);
     readonly List<TFile> items = [];
+    // Only directories actually entered during the scan can be inferred to be empty.
+    readonly HashSet<string> visited = [];
     static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
     static bool Same(TFile x, TFile y) => x.id == y.id && x.parent == y.parent && x.folder == y.folder && x.full == y.full && x.name == y.name && (x.folder || x.hashed && x.sha == y.sha);
     async Task<TInfo> Current(TFile f, CancellationToken ct)
@@ -33,7 +35,7 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs)
             var (dir, depth) = entry;
             ct.ThrowIfCancellationRequested();
             progress($"已扫描 {folders:N0} 个目录、{files:N0} 个文件 · {dir.full}");
-            var list = await api.List(dir, ct); folders++;
+            var list = await api.List(dir, ct); visited.Add(dir.id); folders++;
             if (list.Length == 0 && dir.id != root.id) empty.Add(dir.id);
             foreach (var f in list)
             {
@@ -155,8 +157,56 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs)
         var list = await api.List(target.item, ct);
         Check(!list.Any(x => TidyRules.Norm(x.name) == TidyRules.Norm(s.name)), "目标已出现重名，请重新扫描");
     }
+    // Rebuild suggestions from verified operations. Never reuse row numbers, approvals,
+    // or extend the original scan's lifetime when continuing with another category.
+    TidyRun Next(IReadOnlyList<(TStep step, string id)> changes)
+    {
+        var next = new TidyRun(api, root, opt, logs, expires);
+        next.visited.UnionWith(visited);
+        next.excluded.UnionWith(excluded);
+        var filesById = items.ToDictionary(f => f.id);
+        foreach (var (s, id) in changes)
+        {
+            if (s.op == "mkdir")
+            {
+                var dir = new TFile(id, s.target, s.name, s.dir, true);
+                filesById.Add(id, dir);
+                if (opt.depth > 0) next.visited.Add(id);
+                continue;
+            }
+            Check(filesById.TryGetValue(id, out var f) && f == s.item, "清单更新失败，请重新扫描");
+            if (s.op == "trash")
+            {
+                filesById.Remove(id);
+                next.visited.Remove(id);
+                continue;
+            }
+            Check(s.op is "move" or "rename" && !f!.folder, "操作记录异常，请重新扫描");
+            // At depth zero an archive move can put a file outside the scanned scope.
+            if (!next.visited.Contains(s.target)) filesById.Remove(id);
+            else filesById[id] = f! with { name = s.name, parent = s.target, dir = s.dir };
+        }
+        next.items.AddRange(filesById.Values);
+        next.folders = next.visited.Count;
+        var empty = new HashSet<string>(next.visited);
+        empty.Remove(root.id);
+        foreach (var item in next.items)
+        {
+            empty.Remove(item.parent);
+            if (TidyRules.Locked(item, opt.protect)) next.excluded.Add(item.id);
+            if (!item.folder)
+            {
+                next.files++;
+                if (!item.hashed) next.nohash++;
+            }
+            else if (!next.visited.Contains(item.id) && !next.excluded.Contains(item.id)) next.skipped++;
+        }
+        next.rows = TidyRules.Make(root, opt, next.items, empty, next.excluded);
+        return next;
+    }
+
     public int verified;
-    public async Task Execute(string digest, string phrase, Action<string> progress, CancellationToken ct)
+    public async Task<TidyRun> Execute(string digest, string phrase, Action<string> progress, CancellationToken ct)
     {
         var p = plan ?? throw new Exception("请先核对清单");
         Check(phrase == "确认执行" && digest == p.Digest() && !used && DateTime.UtcNow < expires, "清单已失效或未确认");
@@ -169,6 +219,7 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs)
         string log = path + ".csv";
         Durable(log, "\uFEFF时间,步骤,动作,项目ID,源路径,目标,状态\r\n");
         var refs = new Dictionary<string, string>();
+        var changes = new List<(TStep step, string id)>(p.steps.Length);
         foreach (var block in p.steps.Chunk(50))
         {
             await Current(root, ct);
@@ -194,8 +245,11 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs)
                 if (s.op == "mkdir") { id = result; Save(); refs["@" + s.name] = id; }
                 Check(await Verify(api, s, id, CancellationToken.None), "115 返回结果尚未核实，请稍后复核");
                 Record(log, i, s, id, "已核验"); File.Delete(pending);
+                changes.Add((s, id));
                 verified++;
             }
         }
+        progress("已完成核验，正在更新其他类别…");
+        return await Task.Run(() => Next(changes));
     }
 }

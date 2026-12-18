@@ -6,13 +6,17 @@ static class TidyTest
     sealed class Fake : ITidy
     {
         public Dictionary<string, TFile> data = new() { { "0", TidyRules.Root } };
-        public int writes;
+        public int writes, lists;
         public bool interrupt;
         public TFile Add(string id, string parent, string name, long size = 0, char hash = 'A')
         {
             return data[id] = new(id, parent, name, data[parent].full, size == 0, size, size == 0 ? "" : new string(hash, 40));
         }
-        public Task<TFile[]> List(TFile dir, CancellationToken ct) => Task.FromResult(data.Values.Where(x => x.parent == dir.id).ToArray());
+        public Task<TFile[]> List(TFile dir, CancellationToken ct)
+        {
+            lists++;
+            return Task.FromResult(data.Values.Where(x => x.parent == dir.id).ToArray());
+        }
         public Task<TInfo> Detail(string id, CancellationToken ct)
         {
             List<string> path = []; var f = data[id];
@@ -50,11 +54,59 @@ static class TidyTest
             a.Add((30 + i).ToString(), i < 2 ? "3" : "4", stem + ".mkv", (i < 2 ? 2600000000L : 4800000000L) + i * 13445566, (char)('1' + i));
         }
         a.Add("9", "1", "[demo.com]春日旅行 下集.mp4", 210000000);
+        a.Add("90", "4", "春日旅行 备份.mp4", 210000000);
         return a;
+    }
+    static async Task Continuation(string logs)
+    {
+        var api = new Fake();
+        api.Add("1","0","A"); api.Add("2","0","B"); api.Add("3","0","星标");
+        api.Add("4","1","[demo.com]旅行.mp4",1000);
+        api.Add("5","2","备份.mp4",1000);
+        api.Add("6","3","备份.mp4",1000);
+        api.Add("7","0","旅行.mp4",2000,'B');
+        var run = new TidyRun(api, TidyRules.Root, new(8,true,"","",[]), logs);
+        await run.Scan(_=>{},default);
+        var originalToken = run.token;
+        var originalDeadline = run.expires;
+        TPlan Plan(string mode) => run.Prepare(run.token,run.rows.Where(r=>r.mode==mode).Select(r=>r.index).ToArray());
+        async Task<TidyRun> Apply(TPlan p) => await run.Execute(p.Digest(),"确认执行",_=>{},default);
+        int before=api.lists;
+        var clean=Plan("clean");
+        run=await Apply(clean);
+        Assert(api.lists==before+1 && run.token!=originalToken && run.expires==originalDeadline,"no rescan after rename");
+        Assert(!run.rows.Any(x=>x.mode=="clean") && run.rows.Single(x=>x.mode=="exact").keep?.name=="旅行.mp4","renamed keeper");
+        await Deny(()=>Task.FromResult(run.Prepare(originalToken,[0])));
+        var exact=Plan("exact");
+        await Deny(()=>Apply(clean));
+        Assert(api.writes==1,"old approval invalid");
+        run=await Apply(exact);
+        Assert(run.files==2 && !run.rows.Any(r=>r.item.id=="5"||r.mode=="exact") && api.data.ContainsKey("6"),"recycle updates all categories");
+        Assert(run.rows.Single(r=>r.mode=="empty").item.id=="2","newly emptied folder");
+        run=await Apply(Plan("empty"));
+        Assert(run.folders==2 && !run.rows.Any(r=>r.item.id=="2"),"folder removed");
+        var flat=Plan("flat");
+        Assert(flat.steps.Length==2 && flat.steps[0].op=="rename","move conflict");
+        run=await Apply(flat);
+        Assert(run.rows.Any(r=>r.item.id=="4" && r.item.full=="/旅行 (2).mp4") && run.rows.All(r=>r.mode!="flat"),"rename then move");
+        run=await Apply(Plan("classify"));
+        Assert(run.rows.Where(r=>r.mode=="flat").Count(r=>r.item.dir=="/视频")==2 && run.rows.All(r=>r.mode!="classify"),"resolved new folder reference");
+        var next=Plan("flat");
+        api.data[next.rows[0].item.id]=next.rows[0].item with {name="externally changed.mp4"};
+        int writes=api.writes;
+        await Deny(()=>Apply(next));
+        Assert(api.writes==writes,"external changes stopped");
+        var shallow = new TidyRun(api, TidyRules.Root, new(0,true,"","",[]), logs);
+        api.Add("42","0","memo.txt",120);
+        await shallow.Scan(_=>{},default);
+        run=shallow;
+        run=await Apply(Plan("classify"));
+        Assert(run.files==0 && run.folders==1 && run.rows.All(r=>r.mode!="empty") && run.skipped==3,"depth limit after archiving");
     }
     static async Task<string> Offline()
     {
         var logs = Path.Combine(Path.GetTempPath(), "115-tidy-" + Guid.NewGuid().ToString("N"));
+        await Continuation(logs);
         Fake a = new();
         a.Add("1", "0", "ltx破解"); a.Add("2", "0", "整理"); a.Add("3", "0", "星标"); a.Add("4", "0", "空夹"); a.Add("5", "0", "配套"); a.Add("6", "0", "云下载");
         a.Add("10", "1", "XYZ-123-CD1.mp4", 100);
@@ -112,7 +164,7 @@ static class TidyTest
         Assert(r.verified > 50 && r.verified == p.steps.Length && a.data["100"].dir == "/图片", "batch");
         foreach (var file in Directory.GetFiles(logs)) File.Delete(file);
         Directory.Delete(logs);
-        return "PASS rules, depth, protected, subtitles, parts, LTX, hash, ads, clean, replacement, collision, approval, replay, stale, empty, pending, audit, batch=" + r.verified;
+        return "PASS continuation, fresh approvals, scope, rules, depth, protected, subtitles, parts, LTX, hash, ads, clean, replacement, collision, approval, replay, stale, empty, pending, audit, batch=" + r.verified;
     }
     static async Task<string> ReadOnly()
     {
