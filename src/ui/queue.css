@@ -1,0 +1,34 @@
+#login115{color:#a6ceff;background:#1b2a40;height:39px;flex-shrink:0}
+#login115:hover{background:#274363}
+#libInfo{padding:10px 10px 12px;margin-bottom:5px}
+#devicePicker{display:flex;gap:6px;margin:16px 0;padding:4px;border:1px solid #293749;background:#101520;border-radius:12px}
+#devicePicker button{flex:1;border:0;background:none;color:#abb7cc}
+#devicePicker button[aria-pressed=true]{background:#25476e;color:#cae8ff}
+#scanBox{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:264px;color:#a4cfff;gap:10px}
+#qr{width:224px;height:224px;image-rendering:pixelated;margin:0 auto;border-radius:9px}
+#scanTools{justify-content:center;gap:12px;margin:20px 0}
+#loginTip{padding:14px;border-radius:10px;background:#1c2635}
+#cloudNav small{color:#a5d8ff;font-weight:700}
+#wkStage{color:#9dd3ff;background:#213856;border-color:#335985}
+#wkStage:hover{background:#28496d}
+#draftRows{max-height:34vh;overflow:auto;margin:10px 0 14px}
+.draftRow{display:grid;grid-template-columns:minmax(80px,1fr) minmax(160px,4fr) minmax(110px,1.4fr) 62px 58px;gap:12px;align-items:center;border-bottom:1px solid #333b4b;padding:12px 6px;font-size:13px}
+.draftRow b{overflow-wrap:anywhere;color:#b7d7ff}
+.draftRow strong,.draftRow small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:400}
+.draftRow small{margin-top:6px;color:#8d9fb9}
+.draftRow .warn{color:#edc684}
+.draftRow button{height:30px}
+#actorBand{margin-top:16px;display:flex;align-items:center;gap:15px;background:#182637;border:1px solid #304361;padding:14px 18px;border-radius:14px;flex-wrap:wrap}
+#actorBand .face{height:60px;width:60px}
+#actorBand small{font-size:12px;color:#91b6df}
+#actorBand h2{font-size:20px;line-height:1.6}
+.actorNumbers{color:#bfd0e5;font-variant-numeric:tabular-nums;line-height:1.7}
+.actorNumbers b,.wkRecord .tableHave{color:#7ee8bc}
+.wkRecord .tableMissing{color:#a7b7d1}
+.wikiLight #actorBand{background:#fff;border-color:#c7d6e8}
+.wikiLight #actorBand small,.wikiLight .actorNumbers{color:#375a79}
+.wikiLight .actorNumbers b,.wikiLight #wiki .wkRecord .tableHave{color:#006947}
+#actorBand:not([hidden])+.wkBar{margin-top:13px}
+#actorBand:not([hidden])+.wkBar .wkPager{margin:0;flex-wrap:nowrap}
+#actorBand:not([hidden])+.wkBar #wkOwn{gap:3px}
+#actorBand:not([hidden])+.wkBar #wkOwn button{padding:0 11px}

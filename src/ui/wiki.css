@@ -1,0 +1,34 @@
+#wiki{position:absolute;inset:var(--head) 0 0;background:var(--base);padding:25px 32px 42px;overflow-y:scroll;scrollbar-gutter:stable}
+body.wikiOpen #nav .active{background:none;color:#afb7c6;font-weight:400}
+.wkTop,.wkBar,.wkPager,#wkOwn{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wkLabel{font:600 10px 'Segoe UI';letter-spacing:2px;color:#7aa7da;margin-bottom:6px}
+.wkTop{gap:12px}.wkTop h1{margin:0}#wkStats{margin-top:17px;margin-left:5px}
+#wkStats,#wkCount,.wkPager,.wkActions,#wkNotice{font-size:13px;color:#a2b1c8;font-variant-numeric:tabular-nums}
+#wkSize{width:90px;accent-color:#72b8fa}
+.wkBar{margin:22px 0 0}.wkBar select,.wkBar button,.wkPager button{font-size:13px;height:34px}
+#wkOwn{gap:2px;border:1px solid #30394a;background:#11151d;padding:3px;border-radius:11px}
+#wkOwn button{height:30px;background:none;border:0;color:#a8b6cc;border-radius:7px}
+#wkOwn button:hover,#wkOwn button.active{color:#a5d4ff;background:#213854}
+#wkReset,#wkTasks{background:transparent;border:0;color:#8ec5ff}
+#wkNotice:not(:empty){margin:22px 0 4px}
+.wkPager{justify-content:center;margin:25px 0 0}
+.wkBar .wkPager{margin:0 0 0 6px;gap:7px}
+.wkBar .wkPager button{padding:0 10px}
+@media(max-width:1200px){.wkBar .wkPager{flex-basis:100%;margin:8px 0 0;justify-content:flex-end}}
+.wkPager input{width:75px;text-align:center;background:#171d27;color:#d4e6fb;padding:7px;border:1px solid #313948;border-radius:7px}
+.wkPager input:focus{border-color:#80baff}
+#wkGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--wkSize,188px),1fr));gap:22px 18px;margin-top:23px}
+#wkGrid .tile{position:relative;min-width:0}
+#wkGrid .art{aspect-ratio:1/1.392}
+#wkGrid .art.wide{aspect-ratio:1/.683}
+.wkHave{color:#92f8d1;background:#0a493beF;border:1px solid #43c79e66}
+.wkMissing{color:#f3f6ff;background:#141c2ae8;border:1px solid #ffffff28}
+#wkGrid .parts{left:auto;right:10px;bottom:10px;color:#ffe5a1;background:#332410e8}
+.wkActions{padding:16px 18px;margin-bottom:20px;background:#1a2230;border:1px solid #303c4e;border-radius:12px}
+#modal .wkActions .row{gap:10px;margin-bottom:0}.wkPick{margin-top:12px}
+.wkPick select{margin-left:auto;max-width:100%;height:32px;color:#d7e7f9}
+#wkFile{overflow-wrap:anywhere;color:#c2cfe4;user-select:text;margin-top:10px}
+#wkMessage{display:inline;line-height:1.65}
+#wkTasks{height:28px;padding:0 6px}
+#wkFile:not(:empty),.wkActions>.row{margin-bottom:6px!important}
+@media(max-width:1160px){#wiki{padding-left:21px;padding-right:21px}#wkSize{display:none}#wkStats{font-size:12px}}

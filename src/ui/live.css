@@ -1,0 +1,44 @@
+#plusBar,#wkMarks,.facetRow,#savedQueries .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#plusBar{margin-top:10px}
+#plusBar button,#plusBar select,#wkMarks button,#wkMarks select,.wkTop button{height:34px;font-size:13px}
+#wkMarks{margin:0 0 18px}
+#feedBtn{background:#203858;border-color:#375579;color:#a7d7ff}
+.wkTop{flex-wrap:wrap}
+#feedPanel label{display:block;margin-top:17px;color:#b1c2d8;line-height:1.7}
+#feedPanel input[type=checkbox]{accent-color:#6aabff}
+.feedItem{border-top:1px solid #303a4b;padding:16px 0}
+.feedItem time{float:right;color:#849cb9;font-size:12px}
+.feedItem .row{margin-top:10px}
+#feedText{white-space:pre-line;background:#1d2b40;color:#b6d7ff;padding:14px;border-radius:10px;line-height:1.8;margin-bottom:16px;font-size:13px}
+#facetList{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:8px;margin-top:14px}
+#pinList{margin-top:12px}
+.facetRow{background:#1a2230;border-radius:8px;flex-wrap:nowrap;gap:0}
+.facetRow button{border:0;height:48px;min-width:0;background:transparent}
+.facetRow button:first-child{flex:1;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.facetRow .stretch{overflow:hidden;max-height:42px}
+.facetRow button:hover{background:#263549}
+.facetRow small{color:#90a9c7}
+.facetRow .face{width:32px;height:32px}
+.facetRow [data-star]{color:#ffc65b;font-size:18px}
+.wkRefs{margin:0 0 12px}
+.wkRefs button{max-width:100%;white-space:normal;height:auto;min-height:28px;text-align:left;overflow-wrap:anywhere}
+#resourceInput{height:140px;margin:14px auto}
+.wkMore{margin-top:16px}
+.wkMore button{font-size:12px}
+#personal textarea,#editZh,#editTags,#resourceInput{display:block;width:100%;resize:vertical;padding:12px;border-radius:8px;color:#e4e9fa;background:#101620;border:1px solid #374357;font:inherit}
+#personal textarea,#editZh{min-height:100px;margin:10px 0}
+#savedQueries .row{margin-top:8px}
+#savedQueries .stretch{overflow:hidden;text-overflow:ellipsis;max-width:77%}
+.wkMy{position:absolute;bottom:10px;left:7px;max-width:75%;color:#ffd486;background:#161322e8;padding:4px 7px;border-radius:6px;z-index:4;font-size:11px}
+#wkGrid.wkTable{display:block;margin-top:14px}
+.wkRecord{display:grid;grid-template-columns:1fr 3fr 1.45fr 1fr 1.2fr;gap:10px;align-items:center;font-size:13px;line-height:1.6;padding:13px 9px;border-bottom:1px solid #293244;overflow-wrap:anywhere}
+.wkRecord:hover,.wkRecord:focus-visible{background:#213149}
+.wkRecord small{color:#83bff8}
+.wikiLight #wiki{background:#eef2f9;color:#223751}
+.wikiLight #wiki :is(.caption,.foot b,#wkStats,#wkCount,.wkPager,.wkLabel,.wkRecord small,.gChips){color:#345375}
+.wikiLight #wiki :is(button,select,input){background:white;color:#2d496b;border-color:#ced9e9}
+.wikiLight #wiki :is(button.active,button.gActive,button:hover,.wkRecord:hover,.wkRecord:focus-visible){background:#d4e6ff;color:#145795}
+.wikiLight #wkOwn{background:#d9e1ec;border-color:#bdcfe5}
+.wikiLight .wkRecord{border-color:#d1dbe9}
+@media(max-width:1320px){#wkSize{display:none}.wkTop{gap:8px}.wkTop button{padding:0 9px}}
+@media(max-width:1130px){#wkStats{order:5;width:100%;margin:2px 0}.wkBar{margin-top:12px}}

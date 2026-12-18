@@ -1,0 +1,33 @@
+#genrePicker{width:min(830px,90vw);height:min(675px,87vh);max-height:90vh;margin:auto;background:#141923;color:#e9effa;border:1px solid #344058;border-radius:18px;padding:22px 24px 18px;box-shadow:0 16px 70px #0009;overflow:hidden}
+#genrePicker[open]{display:flex;flex-direction:column;gap:14px}
+#genrePicker::backdrop{background:#030814bb;backdrop-filter:blur(5px)}
+.gHead,.gTools,.gFoot,.gTools label,#gJoin,.gChips{display:flex;align-items:center;gap:10px}
+#gLanguage{font-size:13px;height:32px;color:#b7d8fb;background:#192331;border-color:#33465f;max-width:48%}
+.gHead h2{font-size:20px}
+#gCancel{width:32px;height:32px;border:0;border-radius:50%;padding:0;background:#222b39}
+.gTools label{flex:1;height:39px;border:1px solid #354052;border-radius:9px;padding:0 12px;background:#0e131c;color:#98a8c1}
+.gTools label:focus-within{border-color:#669ceb}
+#gQuery{flex:1;min-width:0;background:none;border:0;color:white}
+#gJoin{padding:3px;background:#0d121d;border-radius:9px;gap:2px}
+#gJoin button{height:32px;border:none;background:transparent;color:#98a8c1}
+#gJoin button[aria-pressed=true],button.gActive{color:#a5d5ff;background:#233b5c;border-color:#42628e}
+.gChips{gap:7px;flex-wrap:wrap;font-size:13px;color:#97aac5}
+.gChips button{height:28px;background:#1a314d;color:#a8d5ff;border:1px solid #2d507b;font-size:12px;padding:0 9px}
+.gChips button:hover{background:#274568}
+.gChips .gRemove{border:0;background:transparent;color:#8faace}
+#libGenres{margin:0 0 14px}
+#wkGenres{margin:16px 0 6px}
+#gChosen{overflow-y:auto;max-height:90px;flex-shrink:0}
+#gSummary{font-size:12px;color:#9aabc1}
+#gOptions{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));overflow-y:auto;gap:7px;flex:1;align-content:start;scrollbar-gutter:stable;padding:1px 5px 1px 1px}
+#gOptions:empty::after{content:'未找到相关标签';color:#97aac5;margin-top:20px}
+#gOptions button{height:39px;min-width:0;font-size:13px;border-radius:8px;padding:0 10px;color:#c5cfe0;background:#1b2330;border-color:#2a3546;justify-content:space-between}
+#gOptions button span{text-overflow:ellipsis;overflow:hidden}
+#gOptions small{color:#8a9cb6;font-variant-numeric:tabular-nums}
+#gOptions button:hover{border-color:#728db5}
+#gOptions button[aria-pressed=true]{color:#d0e8ff;border-color:#4784d5;background:#203f65}
+#gOptions button[aria-pressed=true] small{color:#a7d1ff}
+.gFoot{padding-top:15px;border-top:1px solid #2c3544}
+#gApply{min-width:100px}
+@media(max-width:1260px){#size{display:none}.wkBar .wkPager{flex-basis:100%;margin:5px 0 0;justify-content:flex-end}}
+@media(max-width:1070px){.controls button,.controls select{padding:0 9px}.controls{gap:6px}}

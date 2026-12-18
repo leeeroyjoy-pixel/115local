@@ -1,0 +1,42 @@
+#cloud{position:absolute;inset:var(--head) 0 0;background:var(--base);padding:26px 32px 50px;overflow:auto;z-index:4}
+#cloudNav{color:#88c1ff;margin-top:4px;background:#182536}#cloudNav.active{background:#26476a;color:#fff}
+body.cloudOpen #nav .active{background:none;color:#afb7c6;font-weight:400}
+#cloud .topline,#cloud .tools,#cloud .summary,#cloud .picker{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#cloud .topline{justify-content:space-between;margin-bottom:22px}
+#cloud .eyebrow{font:600 10px 'Segoe UI';letter-spacing:2px;color:#7aa7da;margin-bottom:6px}
+#cloud .tabs{display:flex;border-bottom:1px solid var(--border);gap:24px;margin:0 0 21px}
+#cloud .tabs button{border:0;border-radius:0;background:none;height:40px;padding:0 1px 13px;color:#9eabc0}
+#cloud .tabs button.active{box-shadow:inset 0 -2px #68adff;color:#8fc7ff;font-weight:600}
+#cloud textarea{display:block;resize:vertical;width:100%;min-height:106px;height:152px;margin:13px 0;border:1px solid #354052;color:#dfe9f6;background:#10151e;outline:0;padding:14px 16px;font:14px/1.8 Consolas,'Microsoft YaHei UI',sans-serif;border-radius:11px;white-space:pre;overflow:auto}
+#cloud textarea:focus{border-color:#5399fc}
+#cloud textarea::placeholder{color:#8695aa}
+#cloud .compose{padding:18px;background:#171c26;border:1px solid #293140;border-radius:14px}
+#cloud .muted{font-size:12px;color:#9aaac2;line-height:1.8}
+#cloud .picker select{flex:1;max-width:540px;min-width:140px}
+#cloud .statusline{padding:11px 0;font-size:13px;color:#83bfff;min-height:38px;overflow-wrap:anywhere}
+#cloud .summary{background:#151c28;padding:10px 14px;border:1px solid #28354a;border-radius:10px;margin:0 0 10px;position:sticky;top:-26px;z-index:3;box-shadow:0 6px 15px #10131c70}
+#cloud #submitCloud{min-width:124px}
+#cloud .rowItem{display:grid;align-items:center;border-bottom:1px solid var(--border);padding:12px 8px;gap:12px;font-size:13px;min-height:58px;grid-template-columns:24px 53px minmax(180px,1fr) 78px 95px minmax(160px,.7fr)}
+#cloud .rowItem.head{font-size:12px;color:#91a2bb;min-height:32px;padding:8px}
+#cloud .rowItem:not(.head):hover{background:#171e29}
+#cloud .rowItem input,#cloud .summary input{width:16px;height:16px;accent-color:#438ff3}
+#cloud .rowItem .artwork{width:52px;height:42px;border-radius:5px;display:grid;place-items:center;background:#252e40;color:#98b6df;overflow:hidden}
+#cloud .artwork img{width:100%;height:100%;object-fit:cover;object-position:right top}
+#cloud .name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:1.8}
+#cloud .rowItem .explain{line-height:1.6;overflow-wrap:anywhere;color:#99aecb}
+#cloud .explain.ok,#cloud .done{color:#53d6ae}#cloud .explain.failed,#cloud .explain.unknown,#cloud .failed{color:#ffac87}
+#cloud .rowItem.remote{grid-template-columns:24px minmax(180px,1fr) 88px minmax(100px,.5fr) 145px}
+#cloud .rowItem progress{display:block;width:100%;height:8px;accent-color:#64a9f8}
+#cloud .quota{padding:8px 14px;color:#b6c8e2;background:#192536;border-radius:8px;font-size:13px}
+#cloud .remote .name{user-select:text}
+#cloud .paging{display:flex;justify-content:center;gap:18px;align-items:center;margin-top:18px}
+#cloud #destList{margin:9px 0 0;padding:8px;max-height:190px;overflow:auto;background:#10151e;border-radius:8px}
+#cloud #destList button{max-width:100%;overflow:hidden;text-overflow:ellipsis;background:transparent;border:none;justify-content:flex-start}
+#cloud #destList button:hover{background:#233451}
+#cloud .blankTask{text-align:center;padding:36px;color:var(--muted)}
+#cloud .blankTask svg{width:33px;height:33px;display:block;margin:0 auto 12px}
+.private #cloud textarea,.private #cloud .artwork,.private #cloud .name{filter:blur(9px)}
+#cloud .primary:disabled{opacity:.45}
+#cloud .count{color:#9dcbff;font-weight:600}
+#modal .confirmPath{margin:14px 0 20px;background:#1d2939;border-radius:9px;padding:15px;word-break:break-all}
+@media(max-width:1150px){#cloud{padding:23px 20px}#cloud .rowItem{grid-template-columns:20px 44px minmax(135px,1fr) 58px 74px minmax(115px,.68fr);gap:9px}#cloud .rowItem .artwork{width:44px}#cloud .rowItem.remote{grid-template-columns:20px minmax(140px,1fr) 73px 112px 124px}}

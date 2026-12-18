@@ -1,0 +1,57 @@
+#tidyNav{background:#162a2c;color:#89dacf;margin-top:4px}
+#tidyNav.active{background:#20504c;color:#eafffb}
+body.tidyOpen #nav .active{background:none;color:#afb7c6;font-weight:400}
+#tidy{position:absolute;inset:var(--head) 0 0;z-index:4;padding:26px 32px 54px;overflow:auto;background:var(--base)}
+.tLine{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.tTitle{margin-bottom:22px}
+.tKicker{color:#68cabc;font:600 10px 'Segoe UI';letter-spacing:2px;margin-bottom:6px}
+.tPanel{padding:17px 19px;border-radius:13px;background:var(--panel);border:1px solid var(--border);margin-bottom:21px}
+.tNum{background:#21433f;color:#8ee6d4;display:grid;place-items:center;border-radius:50%;font:600 13px 'Segoe UI';height:24px;width:24px;flex:none}
+.tScope{flex:1;min-width:145px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left;color:var(--blue);background:#0f141d}
+.tLine label{display:inline-flex;align-items:center;gap:6px}
+#tidy label,#tidy input[type=checkbox],#tDialog input[type=checkbox]{cursor:pointer}
+#tidy input[type=checkbox],#tDialog input[type=checkbox]{width:16px;height:16px;accent-color:#68d6be;margin:0}
+.tOptions{font-size:13px;color:#adb9ca;border-top:1px solid #252d38;margin-top:14px;padding-top:12px}
+.tOptions button{height:31px;background:none;border-color:#333c4b}
+.tOptions span,#tStats,#tHint,#tPage,#tIntro p{font-size:13px;color:#98a7bc}
+.tPrimary{background:#78dbc5;color:#0e2827;font-weight:600;border-color:transparent}
+.tPrimary:hover{background:#9dead7;color:#0d2424}
+#tReplaceBox{margin-top:12px;color:#9dafc5}
+#tidy input:not([type=checkbox]){border-radius:9px;background:#11161f;border:1px solid #303b4b;padding:9px 12px;width:210px}
+#tidy input:not([type=checkbox]):focus{border-color:#6fc3b9}
+#tMsg,#tAuditBar{border-radius:9px;border:1px solid #334459;background:#192638;line-height:1.7;color:#bcd6f5;padding:12px 17px;overflow-wrap:anywhere;margin-bottom:18px}
+#tAuditBar{color:#ffcc8e;background:#2c241e;border-color:#524135}
+#tIntro{text-align:center;padding:6vh 15px;line-height:1.6}
+#tIntro svg{width:62px;fill:none;stroke:#6fbbaa;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tIntro h3{font-size:18px;font-weight:500;margin:10px 0}
+#tIntro p{margin:5px}
+#tTabs{display:flex;gap:7px;flex-wrap:wrap;margin:17px 0 12px}
+#tTabs button{height:34px;padding:0 10px;font-size:13px;color:#bbcadb}
+#tTabs small{font-size:12px;color:#8c9cb2}
+#tTabs button.active{background:#153531;color:#91e7d2;border-color:#326056}
+#tTabs button.active small{color:inherit}
+#tHint{line-height:1.7}
+#tBar{position:sticky;top:-26px;z-index:1;background:var(--base);padding:14px 0;font-size:13px;scroll-margin:28px}
+#tCount{color:#92dacb}
+#tTable{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#131720}
+.tRow,.tDetail{display:grid;grid-template-columns:18px minmax(0,1.35fr) minmax(0,.86fr) minmax(0,1.35fr);align-items:center;gap:15px;font-size:13px;line-height:1.55;padding:14px 16px;overflow-wrap:anywhere}
+.tRow+.tRow,.tDetail+.tDetail{border-top:1px solid #252c38}
+.tRow:hover{background:#1b2330}
+.tRow:has(input:checked){background:#152a2d}
+.tRow small,.tDetail small{display:block;font-size:12px;color:#99a6bb;margin-top:4px}
+.tRow b,.tDetail b{font-weight:500}
+.tHeader{padding:10px 16px;background:#1e2530;color:#acb8cb;font-size:12px}
+.tDanger{color:#ffad92}
+.tKeep{color:#69dfbb}
+.tBlue,.tDirs button span{color:var(--blue)}
+.tNo{text-align:center;padding:45px;color:var(--muted)}
+#tPaging{justify-content:center;margin-top:20px}
+.tPath{overflow-wrap:anywhere;color:#a7d1ff}
+.tDirs,#tConfirmList{overflow:auto;max-height:48vh;margin:15px 0;border-radius:10px;border:1px solid var(--border);background:#10141d}
+.tDirs .tLine{flex-wrap:nowrap;padding:3px 12px;border-bottom:1px solid #242b36}
+.tDirs button{height:auto;min-height:40px;text-align:left;justify-content:flex-start;background:none;border:0;white-space:normal;overflow-wrap:anywhere;flex:1}
+.tDirs button:hover{background:#223041}
+.tDirs p{padding:0 12px}
+.tDetail{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr) minmax(0,1.25fr);user-select:text}
+#tDialog .tPath{user-select:text}
+@media(max-width:1150px){#tidy{padding:20px}#tBar{top:-20px}.tRow{gap:10px;padding:11px}.tLine{gap:8px}}
