@@ -26,7 +26,7 @@ partial class MainWindow : Window
     {
         SourceInitialized += (_, _) => { try { int on = 1; DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, 20, ref on, 4); } catch { } };
         verify = test;
-        Title = "115 Local   ·   私人电影库   ·   1.5"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
+        Title = "115 Local   ·   私人电影库   ·   1.6.1"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
         var area = SystemParameters.WorkArea; Width = Math.Min(Width, area.Width * 0.94); Height = Math.Min(Height, area.Height * 0.94);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(13, 16, 24)); Content = view;
@@ -287,7 +287,11 @@ class App : Application
         var a = new App(); a.DispatcherUnhandledException += (_, e) => { Paths.Log("ui " + e.Exception.GetType().Name); e.Handled = true; };
         if (args.Contains("--player-test"))
         {
-            var lib = new Library(); lib.Load(); var movie = lib.all["MIRD-270"];
+            var lib = new Library(); lib.Load();
+            var movie = new Movie { key = "demo", code = "DEMO-001", files = [
+                new Video { id = "1", name = "DEMO-001-CD1.mp4", part = "1" },
+                new Video { id = "2", name = "DEMO-001-CD2.mp4", part = "2" }
+            ] };
             File.WriteAllText(Paths.Data("player-test.txt"), "");
             var window = new Player(lib, movie, movie.files[0].id, 0, (_, _, _) => { }, true);
             var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };

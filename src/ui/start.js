@@ -63,6 +63,11 @@ web.addEventListener('message',ev=>{
 });
 async function uiTest(){
  const info={};try{
+ if(!list.length){
+  info.empty=!!$('#login115')&&!!$('#sync')&&!!$('#wikiNav')&&!!$('#cloudNav')&&!!$('#tidyNav');
+  info.tidy=await window.tidyUITest();
+  post('tested','',JSON.stringify(info));return
+ }
  const checkImage=async url=>{const img=new Image();img.src=url;try{await img.decode();return [img.naturalWidth,img.naturalHeight]}catch{return null}};
  info.cover=await checkImage('/pic/thumb/'+encodeURIComponent(results[0].key));
  info.full=await checkImage('/pic/full/'+encodeURIComponent(results[0].key));

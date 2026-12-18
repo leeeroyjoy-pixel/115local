@@ -2,6 +2,14 @@
 
 Windows x64 个人影音库客户端。用 115 账号同步网盘文件，按电影墙浏览作品，核对 Wiki 的拥有状态，管理云下载和云端整理。
 
+## 下载安装
+
+**[下载 Windows x64 安装包 1.6.1](https://github.com/leeeroyjoy-pixel/115local/releases/download/v1.6.1/115Local-1.6.1-win-x64-Setup.exe)** · [发布说明与 SHA-256](https://github.com/leeeroyjoy-pixel/115local/releases/tag/v1.6.1)
+
+安装包已包含 .NET 8，首次启动前自动创建空片库。安装向导默认联网下载并校验可选的 libmpv 播放组件，可稍后重跑安装包补装。需安装 Microsoft Edge WebView2 运行时。安装程序未做代码签名。
+
+打开程序后在左下角登录 115，点击「同步片库」，再到 Wiki 的「更新中心」按需获取作品资料。安装版和已有便携版使用各自的片库，卸载不会删除安装目录中的个人数据。
+
 ## 功能
 
 - **电影墙** 支持影片封面、演员跳转、分片连播、播放进度、收藏和手动匹配。
@@ -26,6 +34,8 @@ $init.ExitCode
 保留项目根目录和 `release` 的目录层级。程序会在 `release` 的上一级读写本地数据。历史资料导入脚本位于 `tools`，日常运行无需 Python、MCP 或 115-Desktop。
 
 ## 验证
+
+如需自行打包，使用 PowerShell 7 运行 `.\packaging\build-installer.ps1 -TestDesktop`。构建会下载并校验便携编译器，创建隔离的测试安装，检查空片库、桌面界面、离线播放和重装。安装包和校验文件输出至 `dist/`。
 
 在空片库初始化完成后，可运行两个无需真实网盘写入的测试。
 
