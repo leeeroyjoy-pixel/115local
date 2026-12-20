@@ -9,7 +9,7 @@ function Test-Client([string]$flag,[string]$report,[int]$seconds){
  $txt=Get-Content -LiteralPath "$root\data\$report.txt" -Raw -Encoding utf8
  $txt.Trim()
 }
-$grid=Test-Client '--mosaic-test' 'mosaic-test' 55
+$grid=Test-Client '--mosaic-test --relay-grid' 'mosaic-test' 55
 if($grid -notmatch 'PASS'){throw $grid}
 $grid
 $limited=Test-Client '--mosaic-test --small-pool' 'mosaic-small' 45

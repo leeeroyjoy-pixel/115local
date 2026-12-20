@@ -2,9 +2,11 @@
 'use strict';
 const box=$('#tidy'),nav=$('#tidyNav');
 const modes={
- clean:['文件名清洗','只去掉明确的站点前缀并规范可识别的番号。保留分片、标题、后缀和扩展名。'],
- exact:['完全重复','字节数和 SHA-1 均相同，分片标记冲突的整组保留。优先保留 LTX，同级保留 ID 较小的一份。'],
- version:['同番号版本','整片和分片分开比较。文件名 LTX 优先，其次是 ltx破解 目录，再比较大小。内容可能不同，请逐项核对。'],
+ clean:['规范命名','去掉明确的站点前缀并规范番号，保留分片、标题、后缀和扩展名。重名跳过，成功后可按文件 ID 撤回。'],
+ undo:['恢复原名','仅恢复本批次中核验成功的改名。内容、路径或保护状态变化时不改动。'],
+ conflict:['重名冲突','以下目标已存在或同批重名，全部跳过。可调整命名规则后重新扫描。'],
+ exact:['完全重复','仅列出非空、大小和 SHA-1 相同的副本。分片、画质、字幕或版本标记不同则保留。'],
+ version:['同番号对照','只读对照。不同内容和版本均保留，番号、大小和 LTX 标记不能证明文件重复。'],
  ads:['疑似广告','仅按名称和同目录线索筛出不超过 60 MiB 的短片，未分析画面。请检查后再回收。'],
  classify:['按类型归档','在范围内按视频、图片、音频、文档和压缩包归档。按需新建目录，其他类型留在原处。'],
  flat:['目录平铺','将下级文件移到所选目录。不会删除原目录。'],
@@ -33,7 +35,8 @@ function receiveList(data){
  for(const set of Object.values(picks))set.clear();
  scanned=data;rows=[];offset=0;$('#tFilter').value=filterText=''
 }
-box.innerHTML='<div class="tLine tTitle"><div><div class="tKicker">115 LOCAL　/　ORGANIZE</div><h1>云端整理</h1></div><div class="stretch"></div><button id="tLogs">整理记录</button></div>'+
+box.innerHTML='<div class="tLine tTitle"><div><div class="tKicker">115 LOCAL　/　ORGANIZE</div><h1>云端整理</h1></div><div class="stretch"></div><button id="tReturn" hidden>返回扫描</button><button id="tHistory">撤回改名</button><button id="tLogs">整理记录</button></div>'+
+'<div class="tNotice"><b>会修改网盘原文件</b>　扫描和预览只读。输入「确认执行」并提交后，才会改名、移动或移入回收站。</div>'+
 '<div class="tPanel"><div class="tLine"><span class="tNum">1</span><strong>扫描范围</strong><button id="tChoose" class="tScope">选择 115 目录</button><label>子目录深度 <select id="tDepth"><option value="0">仅当前层</option><option value="1">1 层</option><option value="3">3 层</option><option selected value="8">8 层</option><option value="16">16 层</option><option value="64">64 层</option></select></label><button id="tScan" class="tPrimary">开始扫描</button><button id="tStop" hidden>停止</button></div>'+
 '<div class="tLine tOptions"><label><input type="checkbox" id="tProtect" checked> 保护星标</label><button id="tExclude">排除目录 · 0</button><button id="tMore">文字替换设置</button><div class="stretch"></div><span>只读扫描 · 本机规则 · 无需 AI</span></div>'+
 '<div class="tLine" id="tReplaceBox" hidden><input id="tFind" placeholder="查找文字（含扩展名）" maxlength="100"><span>→</span><input id="tReplace" placeholder="替换为（留空即移除）" maxlength="100"><span>区分大小写</span></div></div>'+
@@ -46,10 +49,13 @@ function note(text){
  $('#tMsg').textContent=text;$('#tMsg').hidden=!text
 }
 function controls(){
- for(const id of ['tChoose','tDepth','tProtect','tMore','tFind','tReplace','tAudit','tExport','tExclude','tScan'])$('#'+id).disabled=!!busy;
+ for(const id of ['tChoose','tDepth','tProtect','tMore','tFind','tReplace','tAudit','tExport','tExclude','tScan','tHistory','tReturn'])$('#'+id).disabled=!!busy;
+ $('#tReturn').hidden=!scanned?.undo;box.querySelector('.tPanel').hidden=!!scanned?.undo;
+ $('#tExport').hidden=!!scanned?.undo;
  $('#tScan').disabled=!!busy||!scope;$('#tExclude').disabled=!!busy||!scope;
  $('#tScan').textContent=scanned?'重新扫描':'开始扫描';
- $('#tStop').hidden=!['tidyScan','tidyApply','tidyBrowse'].includes(busy);
+ $('#tStop').hidden=!['tidyScan','tidyApply','tidyBrowse','tidyUndo'].includes(busy);
+ if(scanned?.undo)$('#tReturn').after($('#tStop'));else $('#tScan').after($('#tStop'));
  $('#tAuditBar').hidden=!pending;$('#tExclude').textContent='排除目录 · '+excluded.size;
  $('#tChoose').textContent=scope?.full||'选择 115 目录';$('#tChoose').title=scope?.full||'';
  $('#tResults').inert=!!busy;$('#tIntro').hidden=!!scanned||!!busy;$('#tResults').hidden=!scanned||scanned.count!=rows.length;
@@ -60,8 +66,8 @@ function reset(notify=true){
  $('#tTable').innerHTML='';note('');controls();if(notify&&!test)post('tidyReset')
 }
 function send(op,key='',arg=''){
- if(busy||test&&!['tidyBrowse','tidyScan','tidyPlan','tidyApply'].includes(op))return;
- busy=op;controls();note(({tidyScan:'正在读取 115 目录…',tidyBrowse:'正在读取文件夹…',tidyPlan:'正在生成最终操作清单…',tidyApply:'正在核对所选文件…',tidyAudit:'正在读取最新状态…',tidyExport:'正在导出…'})[op]);post(op,key,arg)
+ if(busy||test&&!['tidyBrowse','tidyScan','tidyPlan','tidyApply','tidyHistory','tidyUndo'].includes(op))return;
+ busy=op;controls();note(({tidyHistory:'正在读取改名记录…',tidyUndo:'正在核对文件 ID 和原名…',tidyScan:'正在读取 115 目录…',tidyBrowse:'正在读取文件夹…',tidyPlan:'正在生成最终操作清单…',tidyApply:'正在核对所选文件…',tidyAudit:'正在读取最新状态…',tidyExport:'正在导出…'})[op]);post(op,key,arg)
 }
 function open(){
  closeModal();page.hidden=true;box.hidden=false;nav.classList.add('active');document.body.classList.add('tidyOpen');$('#back').disabled=false;
@@ -115,6 +121,17 @@ $('#tScan').onclick=()=>{
  reset();send('tidyScan',scope.id,JSON.stringify({depth:+$('#tDepth').value,protect:$('#tProtect').checked,find:$('#tFind').value,replace:$('#tReplace').value,exclude:[...excluded.keys()]}))
 };
 $('#tLogs').onclick=()=>post('tidyLogs');$('#tAudit').onclick=()=>send('tidyAudit');$('#tExport').onclick=()=>send('tidyExport');
+$('#tHistory').onclick=()=>send('tidyHistory');
+$('#tReturn').onclick=()=>reset();
+function historyList(batches){
+ if(box.hidden)return;
+ openModal(head('撤回改名')+'<div id="tDialog"><p>只显示当前账号在本机核验成功、尚未撤回的改名。打开预览将清除当前扫描清单和勾选。</p>'+
+ (batches.length?batches.map((b,i)=>'<div class="setting"><div class="stretch">'+e(b.folder)+'<small>'+e(new Date(b.time).toLocaleString())+' · '+fmt(b.count)+' 项</small></div><button data-batch="'+i+'">预览撤回</button></div>').join(''):'<p>暂无可撤回的改名。</p>')+'</div>',true);
+ $('#tDialog').onclick=ev=>{
+  const b=batches[ev.target.closest('[data-batch]')?.dataset.batch];if(!b||busy)return;
+  closeModal();reset();send('tidyUndo',b.token)
+ }
+}
 $('#tStop').onclick=()=>{post('tidyStop');note('已请求停止，将核实当前步骤后结束。')};
 function count(){
  for(const b of $('#tTabs').children){
@@ -126,10 +143,10 @@ function count(){
 }
 function summary(){
  const s=scanned;
- $('#tStats').textContent=fmt(s.files)+' 个文件 · '+fmt(s.folders)+' 个目录 · 深度跳过 '+s.skipped+' · 无有效哈希 '+s.nohash;
+ $('#tStats').textContent=(s.undo?'撤回预览 · ':'')+fmt(s.files)+' 个文件 · '+fmt(s.folders)+' 个目录'+(s.undo?'':' · 深度跳过 '+s.skipped+' · 无有效哈希 '+s.nohash);
  const counts=Object.fromEntries(Object.keys(modes).map(k=>[k,0]));
  for(const r of rows)counts[r.mode]++;
- const keys=Object.keys(modes);
+ const keys=s.undo?['undo','conflict','review']:Object.keys(modes).filter(k=>k!=='undo');
  if(carry?.size){
   for(const r of rows)if(r.action&&carry.delete(signature(r)))picks[r.mode].add(r.index)
  }
@@ -139,15 +156,18 @@ function summary(){
   mode=others.find(k=>picks[k].size)||(counts[mode]?mode:others.find(k=>k!=='review'&&counts[k]))||first||mode
  }else mode=first||'clean';
  chosen=picks[mode];
- $('#tTabs').innerHTML=Object.keys(modes).map(k=>'<button data-tmode="'+k+'">'+modes[k][0]+' <small>'+fmt(counts[k])+'</small><span class="tPicked" hidden></span></button>').join('');
+ $('#tTabs').innerHTML=keys.map(k=>'<button data-tmode="'+k+'" class="'+(k==='conflict'&&counts[k]?'tWarning':'')+'">'+modes[k][0]+' <small>'+fmt(counts[k])+'</small><span class="tPicked" hidden></span></button>').join('');
  render()
 }
 function render(){
  $('#tTabs').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.tmode==mode));
  $('#tHint').textContent=modes[mode][1];
  const filtered=matches(),part=filtered.slice(offset,offset+size);
- $('#tPick').disabled=!filtered.length||mode=='review';
- $('#tTable').innerHTML=part.length?'<div class="tRow tHeader"><input type="checkbox" id="tPageCheck" title="勾选本页" '+(mode=='review'?'disabled':'')+'><span>文件与所在目录</span><span>建议与理由</span><span>目标或保留副本</span></div>'+part.map(r=>
+ const readonly=['version','conflict','review'].includes(mode);
+ $('#tPick').disabled=readonly||!filtered.length;
+ for(const id of ['tPick','tClear','tCount','tPreview'])$('#'+id).hidden=readonly;
+ $('#tPreview').textContent=['clean','replace','undo'].includes(mode)?'预览改名':'核对本类';
+ $('#tTable').innerHTML=part.length?'<div class="tRow tHeader"><input type="checkbox" id="tPageCheck" title="勾选本页" '+(readonly?'disabled':'')+'><span>文件与所在目录</span><span>建议与理由</span><span>'+(mode=='version'?'对照文件 · 同样保留':'目标或保留副本')+'</span></div>'+part.map(r=>
  '<label class="tRow"><input type="checkbox" data-trow="'+r.index+'" '+(r.action?'':'disabled ')+(chosen.has(r.index)?'checked':'')+'><div>'+file(r.item)+'</div><div>'+action(r)+'</div><div>'+target(r)+'</div></label>').join(''):'<div class="tNo">当前条件下没有建议</div>';
  $('#tPage').textContent=(offset/size+1)+' / '+Math.max(1,Math.ceil(filtered.length/size))+' 页 · '+fmt(filtered.length)+' 项';
  $('#tPrev').disabled=!offset;$('#tNext').disabled=offset+size>=filtered.length;$('#tPaging').hidden=!filtered.length;
@@ -159,8 +179,8 @@ function checkPage(){
  cb.checked=n===all.length;cb.indeterminate=n>0&&n<all.length
 }
 function file(f){return '<b title="'+e(f.sha||f.id)+'">'+e(f.name)+'</b><small>'+e(brief(f))+' · '+e(f.dir)+'</small>'}
-function action(r){return '<strong class="'+(r.action=='trash'?'tDanger':'tBlue')+'">'+(r.conflict&&r.action=='move'?'先改名再移动':opName[r.action])+'</strong><small>'+(r.conflict?'重名 · ':'')+e(r.reason)+'</small>'}
-function target(r){return r.keep?'<span class="tKeep">保留　</span>'+file(r.keep):r.action=='trash'?'<span class="tDanger">115 回收站</span>':r.action?'<b>'+e(r.name)+'</b><small>'+(r.target.startsWith('@')?'新建　':'')+e(r.dest)+'</small>':'原位保留'}
+function action(r){return '<strong class="'+(r.action=='trash'||r.conflict?'tDanger':'tBlue')+'">'+(r.conflict?modes[r.forMode][0]+' · 跳过':opName[r.action])+'</strong><small>'+e(r.reason)+'</small>'}
+function target(r){return r.keep?'<span class="tKeep">保留　</span>'+file(r.keep):r.action=='trash'?'<span class="tDanger">115 回收站</span>':r.action||r.conflict?'<b>'+e(r.name)+'</b><small>'+(r.target.startsWith('@')?'新建　':'')+e(r.dest)+'</small>':'原位保留'}
 function matches(){return rows.filter(r=>r.mode==mode&&(!filterText||[r.item.full,r.name,r.reason,r.dest,r.keep?.full].join(' ').toLowerCase().includes(filterText)))}
 $('#tTabs').onclick=ev=>{
  const k=ev.target.closest('[data-tmode]')?.dataset.tmode;if(!k||k==mode)return;
@@ -172,6 +192,7 @@ $('#tClear').onclick=()=>{chosen.clear();render()};
 $('#tTable').onchange=ev=>{
  const cb=ev.target;
  for(const t of cb.id=='tPageCheck'?$('#tTable').querySelectorAll('[data-trow]'):[cb]){
+  if(t.disabled)continue;
   t.checked=cb.checked;if(t.checked)chosen.add(+t.dataset.trow);else chosen.delete(+t.dataset.trow)
  }
  checkPage();count()
@@ -184,10 +205,15 @@ function preview(p){
  if(!selected.length||selected.length!=chosen.size||selected.some(r=>!r||!chosen.has(r.index)||r.mode!=mode))return;
  const bytes=selected.reduce((v,r)=>v+(r.action=='trash'?r.item.bytes:0),0);
  const warn=p.trash?'将 '+p.trash+' 项移至 115 回收站（'+gb(bytes)+'），不会清空回收站。':'';
- openModal(head('确认整理 · '+modes[mode][0])+'<div id="tDialog"><b class="tPath">'+e(p.scope.full)+'</b><p>'+p.options.depth+' 层 · '+(p.options.protect?'保护星标':'未开启星标保护')+' · 排除 '+p.options.exclude.length+' 个目录 · '+selected.length+' 项，共 '+p.count+' 步</p>'+
+ const skipped=rows.filter(r=>r.conflict&&r.forMode===mode);
+ const paths=r=>'<div class="tPaths"><small>ID '+e(r.item.id)+'</small><div>'+e(r.item.full)+'</div><div><b>→ </b>'+e(r.dest.replace(/\/$/,'')+'/'+r.name)+'</div></div>';
+ openModal(head('确认整理 · '+modes[mode][0])+'<div id="tDialog"><b class="tPath">'+e(p.scope.full)+'</b><p>'+(scanned.undo?'按文件 ID 恢复原名':p.options.depth+' 层 · '+(p.options.protect?'保护星标':'未开启星标保护')+' · 排除 '+p.options.exclude.length+' 个目录')+' · '+selected.length+' 项，共 '+p.count+' 步</p>'+
  '<div class="tLine">新建 '+p.create.length+'　改名 '+p.rename+'　移动 '+p.move+'　回收 '+p.trash+'</div>'+
  (p.create.length?'<p>新建目录　'+e(p.create.join('、'))+'</p>':'')+'<p>'+e(modes[mode][1])+'</p><div class="tDanger">'+warn+'</div>'+
- '<div id="tConfirmList">'+selected.map(r=>'<div class="tDetail"><div>'+file(r.item)+'<small>ID '+e(r.item.id)+'</small></div><div>'+action(r)+'</div><div>'+target(r)+(r.keep?'<small>ID '+e(r.keep.id)+'</small>':'')+'</div></div>').join('')+'</div>'+
+ (skipped.length?'<details class="tDanger"><summary>本类重名已跳过 '+skipped.length+' 项，展开查看</summary>'+skipped.map(paths).join('')+'</details>':'')+
+ (p.rename?'<b>原路径 → 新路径</b>':'')+
+ '<div id="tConfirmList">'+selected.map(r=>r.action=='rename'?paths(r):'<div class="tDetail"><div>'+file(r.item)+'<small>ID '+e(r.item.id)+'</small></div><div>'+action(r)+'</div><div>'+target(r)+(r.keep?'<small>ID '+e(r.keep.id)+'</small>':'')+'</div></div>').join('')+'</div>'+
+ '<div class="tDanger">提交后会修改 115 网盘原文件。</div>'+
  '<p>清单校验码 '+e(p.digest.slice(0,12))+' · 有效至 '+e(new Date(p.expires).toLocaleString())+'</p><div class="tLine"><input id="tPhrase" placeholder="输入「确认执行」" autocomplete="off"><div class="stretch"></div><button id="tCancel">返回</button><button class="tPrimary" id="tApply" disabled>确认执行 '+p.count+' 步</button></div></div>');
  $('#tCancel').onclick=closeModal;
  $('#tPhrase').oninput=()=>$('#tApply').disabled=$('#tPhrase').value!='确认执行'||pending;
@@ -201,6 +227,7 @@ web.addEventListener('message',ev=>{
  if(op=='tidyStatus'){pending=data;controls()}
  if(op=='tidyProgress')note(data);
  if(op=='tidyDirs')dirs(data);
+ if(op=='tidyHistory')historyList(data);
  if(op=='tidyList')receiveList(data);
  if(op=='tidyRows')rows.push(...data);
  if(op=='tidyPreview')preview(data);
@@ -208,14 +235,20 @@ web.addEventListener('message',ev=>{
   const was=busy;busy='';pending=data.pending;
   if(data.reset)reset(false);
   const updated=was=='tidyApply'&&!!carry&&scanned?.continued;
-  if((was=='tidyScan'||updated)&&scanned&&rows.length===scanned.count)summary();
+  if((was=='tidyScan'||was=='tidyUndo'||updated)&&scanned&&rows.length===scanned.count)summary();
   let text=data.message||'';
   if(updated&&carry.size)text+=' 另有 '+fmt(carry.size)+' 项建议已变化或消失，已取消勾选。';
   carry=null;
   note(text);controls();
+  if(data.conflicts?.length){
+   const details=document.createElement('details');const label=document.createElement('summary');
+   label.textContent='执行前发现重名，已跳过 '+data.conflicts.length+' 项';details.append(label);
+   for(const path of data.conflicts){const line=document.createElement('div');line.textContent=path;details.append(line)}
+   $('#tMsg').hidden=false;$('#tMsg').append(details)
+  }
   if(data.reset||updated){
    box.scrollTop=0;
-   const b=document.createElement('button');b.textContent='同步片库';b.onclick=()=>post('sync');$('#tMsg').append('　',b)
+   const b=document.createElement('button');b.textContent='返回片库';b.onclick=leave;$('#tMsg').append('　建议返回片库进行只读同步。',b)
   }
   if(box.hidden&&data.message)toast(data.message)
  }
@@ -225,10 +258,12 @@ if(test)window.tidyUITest=async()=>{
  nav.click();$('#tChoose').click();await wait(()=>$('[data-dir]'));$('[data-dir]').click();
  await wait(()=>$('#tUse')&&folders.id=='1');$('#tUse').click();$('#tScan').click();
  await wait(()=>scanned&&$('#tTabs button'));$('[data-tmode="version"]').click();
- const initial=$('#tPreview').disabled&&box.scrollWidth<=box.clientWidth&&$('#tTable').querySelectorAll('[data-trow]').length==5;
- $('[data-trow]').click();const picked=!$('#tPreview').disabled;
+ const initial=$('#tPreview').hidden&&$('#tPick').disabled&&box.scrollWidth<=box.clientWidth&&$('#tTable').querySelectorAll('[data-trow]:disabled').length==5&&getComputedStyle($('#sync')).display=='none';
+ $('[data-tmode="conflict"]').click();
+ const skipped=$('#tPick').disabled&&$('#tTable').textContent.includes('日落.mp4')&&$('[data-trow]').disabled;
+ $('[data-tmode="clean"]').click();$('[data-trow]').click();const picked=!$('#tPreview').disabled&&skipped;
  $('#tPreview').click();await wait(()=>$('#tConfirmList'));
- const guard=$('#tApply').disabled&&$('#tConfirmList').textContent.includes('LTX');
+ const guard=$('#tApply').disabled&&$('#tConfirmList').textContent.includes('→ /演示目录/春日旅行 下集.mp4')&&$('#tConfirmList').textContent.includes('ID 9')&&!!$('#tDialog details')&&!$('#tConfirmList').textContent.includes('日落');
  $('#tPhrase').value='确认执行';$('#tPhrase').oninput();const ok=!$('#tApply').disabled;
  closeModal();
  if(location.search.includes('tidy=1')){box.scrollTop=0;return initial&&picked&&guard&&ok}
@@ -245,8 +280,16 @@ if(test)window.tidyUITest=async()=>{
  $('#tPick').click();$('#tPreview').click();await wait(()=>$('#tConfirmList'));
  const renewed=$('#tApply').disabled&&$('#tConfirmList').textContent.includes('春日旅行 下集.mp4')&&!$('#tConfirmList').textContent.includes('demo.com');
  confirm();await wait(()=>scanned?.token!==second&&scanned?.continued);
- const remaining=rows.every(r=>r.mode!=='exact'&&r.item.id!=='7'&&r.item.id!=='90')&&picks.version.size===1;
- scope=null;reset(false);leave();return initial&&picked&&guard&&ok&&remembered&&refreshed&&renewed&&remaining&&box.hidden
+ const remaining=rows.every(r=>r.mode!=='exact'&&r.item.id!=='7'&&r.item.id!=='90')&&picks.version.size===0;
+ $('#tHistory').click();await wait(()=>$('[data-batch]'));$('[data-batch]').click();await wait(()=>scanned?.undo);
+ $('#tPick').click();$('#tPreview').click();await wait(()=>$('#tConfirmList'));
+ const reverse=mode==='undo'&&$('#tApply').disabled&&$('#tConfirmList').textContent.includes('→ /演示目录/[demo.com]春日旅行 下集.mp4');
+ confirm();await wait(()=>!scanned);
+ const done=$('#tMsg').textContent.includes('撤回 1 项');
+ scope=null;reset(false);leave();
+ const checks={initial,picked,guard,ok,remembered,refreshed,renewed,remaining,reverse,done,hidden:box.hidden};
+ for(const [key,value] of Object.entries(checks))if(!value)throw Error('整理测试未通过 '+key);
+ return true
 };
 controls()
 })();

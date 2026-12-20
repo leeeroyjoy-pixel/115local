@@ -7,6 +7,7 @@ static partial class Drive
     public static ITidy Tidy(Library lib) => new TidyClient(Current(lib));
     sealed class TidyClient(string session) : ITidy
     {
+        public string AccountId { get; } = Account(session);
         static void Id(string id, bool root = false)
         {
             if (!(root && id == "0") && !Regex.IsMatch(id, @"^[1-9][0-9]{0,23}$")) throw new Exception("115 项目标识无效");

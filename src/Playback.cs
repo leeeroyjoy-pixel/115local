@@ -12,7 +12,7 @@ using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 namespace Local115;
-sealed class Relay : IDisposable
+sealed partial class Relay : IDisposable
 {
     readonly TcpListener socket = new(IPAddress.Loopback, 0);
     readonly CancellationTokenSource stop = new();
@@ -21,12 +21,20 @@ sealed class Relay : IDisposable
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, StreamInfo> links = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> children = new();
     public string Base { get; }
-    public Relay(Library lib) { this.lib = lib; socket.Start(); Base = "http://127.0.0.1:" + ((IPEndPoint)socket.LocalEndpoint).Port + "/" + secret + "/"; _ = Loop(); }
-    public async Task<string> Prepare(Video file)
+    readonly bool mosaic;
+    public Relay(Library lib, bool mosaic = false)
+    {
+        this.lib = lib; this.mosaic = mosaic;
+        socket.Start(); Base = "http://127.0.0.1:" + ((IPEndPoint)socket.LocalEndpoint).Port + "/" + secret + "/";
+        _ = Loop();
+    }
+    public StreamInfo? Alternate { get; private set; }
+    public async Task<string> Prepare(Video file, StreamInfo? alternate = null)
     {
         var token = stop.Token;
-        var info = await Drive.Stream(lib, file, token);
+        var info = alternate ?? await resolve(lib, file, token);
         token.ThrowIfCancellationRequested();
+        if (mosaic) { source = file; Alternate = info.Alternate; }
         links[file.id] = info;
         return Base + file.id + (info.Original ? "/movie.mp4" : "/video.m3u8");
     }
@@ -58,18 +66,31 @@ sealed class Relay : IDisposable
                 if (!children.TryGetValue(id + leaf, out var addr)) return;
                 src = new(addr, "", false);
             }
-            using var resp = await Drive.Request(src, orig ? range : null, token);
-            if (((int)resp.StatusCode is 401 or 403 or 410) && orig)
+            if (orig && mosaic)
             {
-                var v = lib.videos.First(x => x.id == id);
-                links[id] = await Drive.Stream(lib, v, token);
-                using var retry = await Drive.Request(links[id], range, token); await Send(retry); return;
+                await ServeRanges(s, id, range, match.Groups[1].Value == "HEAD", token);
+                return;
             }
-            await Send(resp);
-            async Task Send(System.Net.Http.HttpResponseMessage res)
+            if (mosaic) await slots.WaitAsync(token);
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                if (mosaic) timeout.CancelAfter(TimeSpan.FromSeconds(25));
+                using var resp = await fetch(src, orig ? range : null, timeout.Token);
+                if (((int)resp.StatusCode is 401 or 403 or 410) && orig)
+                {
+                    var v = lib.videos.First(x => x.id == id);
+                    links[id] = await Drive.Stream(lib, v, token);
+                    using var retry = await Drive.Request(links[id], range, token);
+                    await Send(retry, token); return;
+                }
+                await Send(resp, timeout.Token);
+            }
+            finally { if (mosaic) slots.Release(); }
+            async Task Send(System.Net.Http.HttpResponseMessage res, CancellationToken token)
             {
                 var content = res.Content; var headers = content.Headers;
-                if (!res.IsSuccessStatusCode) { await s.WriteAsync("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"u8.ToArray(), token); return; }
+                if (!res.IsSuccessStatusCode) { Failure = "HTTP " + (int)res.StatusCode; await s.WriteAsync("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"u8.ToArray(), token); return; }
                 var buf = new StringBuilder($"HTTP/1.1 {(int)res.StatusCode} OK\r\nConnection: close\r\n");
                 if (orig) buf.Append("Accept-Ranges: bytes\r\n");
                 if (headers.ContentRange != null) buf.Append($"Content-Range: {headers.ContentRange}\r\n");
@@ -96,7 +117,8 @@ sealed class Relay : IDisposable
                 if (playlist != null) await s.WriteAsync(playlist, token); else await content.CopyToAsync(s, token);
             }
         }
-        catch { }
+        catch (Exception ex) when (stop.IsCancellationRequested || ex is IOException or SocketException or ObjectDisposedException) { }
+        catch (Exception ex) { Paths.Log("relay " + ex.GetType().Name); }
     }
     public void Dispose() { stop.Cancel(); socket.Stop(); links.Clear(); children.Clear(); }
 }

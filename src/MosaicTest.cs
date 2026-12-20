@@ -10,6 +10,7 @@ namespace Local115;
 partial class Mosaic
 {
     string? testError;
+    GridSource? fixture;
     string Report=>Paths.Data(pool.Length<4?"mosaic-small.txt":render?"mosaic-render.txt":"mosaic-test.txt");
     public static int Test(bool render,bool small)
     {
@@ -21,6 +22,7 @@ partial class Mosaic
             // Keep writes local to this test connection, including on assertion failures.
             library.Exec("CREATE TEMP TABLE prefs(k text primary key,v text)");
             var win=new Mosaic(library,sample,2,false,true,render);
+            if(Environment.GetCommandLineArgs().Contains("--relay-grid"))win.fixture=new GridSource();
             File.WriteAllText(log,"START\n");
             app.Run(win);
             return File.ReadAllText(log).Contains("PASS")?0:1;
@@ -86,6 +88,14 @@ partial class Mosaic
             ChangeLayout(3);await Wait(6);
             var second=tiles[5];second.TogglePin();var b=second.Item;
             ChangeLayout(4);await Wait(8);
+            if (fixture != null)
+            {
+                var positions = tiles.Select(t=>t.Position).ToArray();
+                await Task.Delay(1250);
+                Check(tiles.Select((t,i)=>t.Position>positions[i]+.3).All(x=>x),"eight clocks");
+                await fixture.CheckRanges(lib);
+                Log($"8 HTTP streams advancing, seek/HEAD/429 verified, peak upstream={fixture.Peak}");
+            }
             Listen(second);
             Check(!second.IsMuted&&tiles.Count(t=>!t.IsMuted)==1,"audio focus");
             ToggleSound(this,new RoutedEventArgs());Check(tiles.All(t=>t.IsMuted),"mute");

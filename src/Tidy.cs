@@ -13,7 +13,7 @@ record TFile(string id, string parent, string name, string dir, bool folder = fa
 }
 record TInfo(TFile item, bool empty, string[] ancestors);
 record TOptions(int depth, bool protect, string find, string replace, string[] exclude);
-record TRow(int index, string mode, TFile item, string action, string reason, string target, string name, string dest, TFile? keep, bool conflict);
+record TRow(int index, string mode, TFile item, string action, string reason, string target, string name, string dest, TFile? keep, bool conflict, string forMode = "");
 record TStep(string op, TFile? item, string target, string dir, string name, TFile? keep = null);
 record TPlan(string token, DateTime expires, TFile scope, TOptions options, TRow[] rows, TStep[] steps)
 {
@@ -21,6 +21,7 @@ record TPlan(string token, DateTime expires, TFile scope, TOptions options, TRow
 }
 interface ITidy
 {
+    string AccountId { get; }
     Task<TFile[]> List(TFile folder, CancellationToken ct);
     Task<TInfo> Detail(string id, CancellationToken ct);
     Task<string> Write(TStep step, CancellationToken ct);
@@ -46,25 +47,41 @@ static class TidyRules
     static readonly Regex extra = new(@"预告|預告|花絮|采访|特典|个人|個人|样片|写真|自拍|家庭|私人|TRAILER|SAMPLE|EXTRA|PREVIEW|BEHIND|MAKING|BONUS|^IMG[_-]|^VID[_-]|^DSC[_-]", RegexOptions.IgnoreCase);
     static readonly Regex promo = new(@"推广|推廣|广告|廣告|扫码下载|扫码安装|立即下载|安装教程|APP下载|APP下載|下载APP|加群|博彩|在线赌场|注册送|註冊送|最新网址|最新地址|永久网址|最新域名|充值返", RegexOptions.IgnoreCase);
     public static bool Locked(TFile f, bool protect) => protect && (f.star || f.full.Split('/').Contains("星标"));
-    static string SplitKey(TFile file)
+    static readonly Regex versionTags = new(
+        @"(?:CD|PART|PT|EP|HHB|4KS|DISC|DISK|DVD|VOL|(?<![A-Z])D)[. _-]?\d{1,3}(?!\d)|第?\d+[集部段话話]|[上中下][集部篇]|(?:^|[-_ .\[(])(?:[A-E]|SP\d*|\d{1,2}|C[HU]|U?C|SUBS?|CHS|CHT|ZHO?|CN|EN[G]?|JA[P]?|FHD|UHD|HD|SD)(?=$|[-_ .\])])|[248]K|\d{3,4}[PI]|\d{3,4}[X×]\d{3,4}|HDR\d*|DOLBY|VR|\d+FPS|中[字文]|双语|雙語|字幕|簡中|繁中|简中|內嵌|内嵌|外挂|外掛|無碼|无码|有碼|有码",
+        RegexOptions.CultureInvariant);
+    static string VersionKey(TFile file)
     {
         if (Type(file) != "视频" && file.ext != ".iso") return "";
-        string stem = Path.GetFileNameWithoutExtension(file.name);
-        var m = Regex.Match(stem, @"(?i)(?:CD|PART|EP|HHB|4KS|DISC|DISK|DVD)[. _-]?(\d{1,3})(?!\d)");
-        if (m.Success) return "CD" + int.Parse(m.Groups[1].Value);
-        return Regex.Match(stem.ToUpperInvariant(), @"(?:^|[-_ .])([A-E]|SP\d*|\d{1,2})$").Groups[1].Value;
+        // Compare the complete suffix for numbered releases, including unknown tags.
+        // Also inspect folders (e.g. CD2/ or 中字/) and unnumbered videos.
+        var stem = prefix.Replace(Path.GetFileNameWithoutExtension(file.name), "");
+        var v = new Video { name = stem + file.ext };
+        Codes.Parse(v);
+        static string Tags(string s) => string.Join("|", versionTags.Matches(Norm(s)).Select(m => m.Value.Trim(' ', '-', '_', '.', '[', '(')));
+        return "视频/" + string.Join("/", file.dir.Split('/').Select(Tags).Where(x => x != "")) +
+            "/" + (v.code == "" ? Tags(stem) : v.code + v.tail + "|" + Tags(stem));
     }
-    static bool Valid(string n) => n.Length is > 0 and <= 200 && n.Trim() == n && !n.EndsWith('.') && !n.Any(char.IsControl) && n.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && Encoding.UTF8.GetByteCount(n) <= 250;
+    internal static bool Valid(string n) => n.Length is > 0 and <= 200 && n.Trim() == n && !n.EndsWith('.') && !n.Any(char.IsControl) && n.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && Encoding.UTF8.GetByteCount(n) <= 250;
+    public static bool Duplicate(TFile f, TFile keep) => f.id != keep.id && f.hashed && keep.hashed &&
+        f.bytes == keep.bytes && f.sha == keep.sha && VersionKey(f) == VersionKey(keep);
+    internal static void MarkConflicts(List<TRow> rows, IEnumerable<TFile> items)
+    {
+        var names = items.Select(x => (x.parent, Norm(x.name))).ToHashSet();
+        var targets = rows.Where(x => x.action is "rename" or "move")
+            .GroupBy(r => (r.mode, r.target, name: Norm(r.name))).ToArray();
+        foreach (var g in targets)
+        {
+            bool taken = names.Contains((g.Key.target, g.Key.name));
+            if (!taken && g.Count() == 1) continue;
+            foreach (var r in g)
+                rows[r.index] = r with { mode = "conflict", forMode = r.mode, action = "", conflict = true,
+                    reason = taken ? "目标已存在，跳过" : "同批目标重名，全部跳过" };
+        }
+    }
     public static List<TRow> Make(TFile root, TOptions opt, List<TFile> items, HashSet<string> empty, HashSet<string> excluded)
     {
         List<TRow> rows = [];
-        var names = items.GroupBy(x => x.parent).ToDictionary(g => g.Key, g => g.Select(x => Norm(x.name)).ToHashSet());
-        var reserved = new Dictionary<(string, string), HashSet<string>>();
-        HashSet<string> Used(string m, string id)
-        {
-            if (!reserved.TryGetValue((m, id), out var set)) reserved[(m, id)] = set = names.TryGetValue(id, out var orig) ? new(orig) : [];
-            return set;
-        }
         void Add(string mode, TFile f, string why, string op = "", string target = "", string name = "", string dest = "", TFile? keep = null, bool conflict = false)
             => rows.Add(new(rows.Count, mode, f, op, why, target, name, dest, keep, conflict));
         void Suggest(string mode, TFile f, string why, string target, string dir, string n)
@@ -72,13 +89,7 @@ static class TidyRules
             bool move = target != f.parent;
             if (!move && Norm(n) == Norm(f.name)) return;
             if (!Valid(n)) { Add("review", f, "目标名无效或过长，跳过 " + n); return; }
-            var source = Used(mode, f.parent); var dest = Used(mode, target);
-            string original = n;
-            for (int k = 2; dest.Contains(Norm(n)) || n != f.name && source.Contains(Norm(n)); k++)
-                n = Path.GetFileNameWithoutExtension(original) + " (" + k + ")" + Path.GetExtension(original);
-            if (!Valid(n)) { Add("review", f, "无法生成安全的名称"); return; }
-            source.Add(Norm(n)); dest.Add(Norm(n));
-            Add(mode, f, why, move ? "move" : "rename", target, n, dir, null, original != n);
+            Add(mode, f, why, move ? "move" : "rename", target, n, dir);
         }
         var files = items.Where(x => !x.folder && !excluded.Contains(x.id)).ToList();
         var paired = new HashSet<string>();
@@ -97,7 +108,7 @@ static class TidyRules
                 foreach (var video in matches.Length > 0 ? matches : media) paired.Add(video.id);
             }
         }
-        var groups = new List<(TFile f, string label, int priority)>();
+        var groups = new List<(TFile f, string code)>();
         var protectedFiles = new HashSet<string>();
         var top = items.Where(x => x.parent == root.id).ToLookup(x => Norm(x.name));
         var ambiguous = files.Where(f => Type(f) == "视频" && f.bytes > 0 && f.bytes <= 60 * 1024 * 1024 && !extra.IsMatch(f.name) && promo.IsMatch(f.name)).GroupBy(f => f.parent).Where(g => g.Count() >= 2).Select(g => g.Key).ToHashSet();
@@ -141,11 +152,9 @@ static class TidyRules
             var parts = segment.Matches(tail);
             if ((simple || fc) && parts.Count <= 1)
             {
-                var part = parts.Count == 0 ? "整片" : "CD" + int.Parse(parts[0].Groups[1].Value);
-                groups.Add((f, v.code + " · " + part, v.ltx));
                 clean = v.code + tail;
             }
-            else if (v.code != "") Add("review", f, "编号或分片后缀不明确，不参与版本取舍");
+            if (v.code != "") groups.Add((f, v.code));
             if (clean != stem) Suggest("clean", f, clean != prefix.Replace(stem, "") ? "规范番号，保留原分片与后缀" : "移除明确的站点前缀", f.parent, f.dir, clean + Path.GetExtension(f.name));
             if (type == "视频" && f.bytes <= 60 * 1024 * 1024 && v.code == "")
             {
@@ -160,25 +169,21 @@ static class TidyRules
         }
         foreach (var g in files.Where(f => f.hashed && !protectedFiles.Contains(f.id)).GroupBy(f => (f.sha, f.bytes)).Where(g => g.Count() > 1))
         {
-            if (g.Select(SplitKey).Distinct().Count() > 1)
+            if (g.Select(VersionKey).Distinct().Count() > 1)
             {
-                foreach (var f in g) Add("review", f, "内容相同但分片标记不一致，保留");
+                foreach (var f in g) Add("review", f, "内容相同但分片、画质、字幕或版本标记不同，整组保留");
                 continue;
             }
             var sorted = g.OrderByDescending(f => new Video { name = f.name, path = f.dir }.ltx).ThenBy(f => f.id.Length).ThenBy(f => f.id, StringComparer.Ordinal).ToList();
             foreach (var f in sorted.Skip(1)) Add("exact", f, "字节数与 SHA-1 一致", "trash", f.parent, keep: sorted[0]);
         }
-        foreach (var g in groups.GroupBy(x => x.label).OrderBy(g => g.Key).Where(g => g.Count() > 1))
+        foreach (var g in groups.GroupBy(x => x.code).OrderBy(g => g.Key))
         {
-            var sorted = g.OrderByDescending(x => x.priority).ThenByDescending(x => x.f.bytes).ThenBy(x => x.f.id.Length).ThenBy(x => x.f.id, StringComparer.Ordinal).ToList();
-            var first = sorted[0];
-            foreach (var x in sorted.Skip(1))
-            {
-                var reason = g.Key + " · " + (first.priority > x.priority ? "LTX 优先" : first.f.bytes > x.f.bytes ? "保留大版" : "大小相同");
-                if (first.f.sha != x.f.sha && first.priority == x.priority && first.f.bytes == x.f.bytes) Add("review", x.f, reason + "，内容不同，保留两份", keep: first.f);
-                else Add("version", x.f, reason + (first.f.sha != x.f.sha ? " · 内容不同" : " · 相同内容"), "trash", x.f.parent, keep: first.f);
-            }
+            var first = g.First().f;
+            foreach (var x in g.Skip(1).Where(x => !Duplicate(x.f, first)))
+                Add("version", x.f, g.Key + " · 内容或版本标记不同，均保留", keep: first);
         }
+        MarkConflicts(rows, items);
         return rows;
     }
 }

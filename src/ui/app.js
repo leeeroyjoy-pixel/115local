@@ -282,7 +282,7 @@ function settingsPage(){
  const b=(op,label)=>'<button data-op="'+op+'">'+label+'</button>';
  openModal(head('设置')+'<h3>115 账号与片库</h3>'+
  row('115 扫码登录','可选择 Mac、Windows 或 Linux。当前片库仅接受同一账号。',b('login','扫码登录'))+
- row('更新片库','快速同步会刷新文件和新增目录，完整同步还会重新核对所有目录名。',b('deep','完整同步'))+
+ row('只读同步片库','只更新本地片库，不修改网盘文件。完整同步还会核对所有目录名。',b('deep','完整同步'))+
  row('启动时同步','在后台更新 115 文件列表。','<button id="auto">'+(settings.auto?'已开启':'已关闭')+'</button>')+
  row('标题语言','无翻译时显示原文。','<button id="lang">'+(settings.orig?'原文':'中文优先')+'</button>')+
  '<h3>作品与封面</h3>'+row('更新月份资料','扫描所选月份并更新 Wiki 与片库。翻译、LTX 和自动更新请到 Wiki 更新中心管理。','<input type="month" id="month" value="'+new Date().toISOString().slice(0,7)+'">'+b('update','更新'))+
@@ -292,7 +292,7 @@ function settingsPage(){
  row('图片缓存上限','打开程序及批量缓存结束后检查容量。','<select id="limit">'+opts({0:'不限制',1:'1 GB',2:'2 GB',5:'5 GB',10:'10 GB',20:'20 GB'})+'</select>')+
  row('本地数据备份','保存片库清单、手动匹配、收藏、喜好标记及进度。',b('backup','备份'))+
  row('播放历史','仅清除本地的播放时间和进度。',b('clearHistory','清空记录'))+
- '<h3>115 Local　1.9.2</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。LTX 优先，同级别按大小选择。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
+ '<h3>115 Local　1.9.3</h3><p>片库同步只读，云下载须确认 · 资料和图片来自本地导入及所选来源。播放顺序优先 LTX，云端查重只比较相同内容。按 / 搜索，按 P 切换隐私模式。播放时空格暂停，方向键快进快退，F 全屏。</p>',true);
  $('#limit').value=settings.limit??5;$('#limit').onchange=()=>{settings.limit=+$('#limit').value;save()};
  $('#auto').onclick=()=>{settings.auto=!settings.auto;save();settingsPage()};
  $('#lang').onclick=()=>{settings.orig=!settings.orig;save();draw(true);settingsPage()}

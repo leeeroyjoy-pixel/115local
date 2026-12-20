@@ -26,7 +26,7 @@ partial class MainWindow : Window
     {
         SourceInitialized += (_, _) => { try { int on = 1; DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, 20, ref on, 4); } catch { } };
         verify = test;
-        Title = "115 Local   ·   私人电影库   ·   1.9.2"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
+        Title = "115 Local   ·   私人电影库   ·   1.9.3"; Width = 1480; Height = 945; MinWidth = 970; MinHeight = 650;
         var area = SystemParameters.WorkArea; Width = Math.Min(Width, area.Width * 0.94); Height = Math.Min(Height, area.Height * 0.94);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(13, 16, 24)); Content = view;
@@ -168,7 +168,7 @@ partial class MainWindow : Window
         if (op == "wikiBatch") { await WikiBatchDownload(key); return; }
         if (verify)
         {
-            if (op is "tidyBrowse" or "tidyScan" or "tidyPlan" or "tidyApply") { await Organize(op, key, arg); return; }
+            if (op is "tidyBrowse" or "tidyScan" or "tidyPlan" or "tidyApply" or "tidyHistory" or "tidyUndo") { await Organize(op, key, arg); return; }
             if (op == "cloudPreview" && key == "drafts" && Queue.Items.Count > 0)
             {
                 var stage = Queue.Items.ToList();

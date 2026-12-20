@@ -73,7 +73,7 @@ $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 if (!$env:NUGET_PACKAGES) { $env:NUGET_PACKAGES = Join-Path $build 'packages' }
 $standalone = if ($Lite -or $Smart) { 'false' } else { 'true' }
-dotnet publish .\src\Local115.csproj -c Release -r win-x64 --self-contained $standalone -o $payload -p:Version=1.9.2 -p:DebugType=None -p:DebugSymbols=false --source $PackageSource
+dotnet publish .\src\Local115.csproj -c Release -r win-x64 --self-contained $standalone -o $payload -p:Version=1.9.3 -p:DebugType=None -p:DebugSymbols=false --source $PackageSource
 if ($LASTEXITCODE) { throw 'Windows publish failed' }
 $files = Get-ChildItem -LiteralPath $payload -Recurse -File
 if ($files | Where-Object { $_.Extension -in '.db','.sqlite','.zip','.dpapi','.log','.csv','.pdb' -or $_.Name -match '^(libmpv-2.dll|seed.json|makers.json)$' }) {
@@ -95,11 +95,11 @@ foreach ($package in $deps.libraries.Keys) {
 $defines = @("/DWebHash=$webHash")
 if ($Smart) { $defines += '/DSmart=1' }
 if ($Lite) { $defines += '/DLite=1' }
-& "$build\Inno\ISCC.exe" /Q @defines "/DCompilerFiles=$ToolCache" "/DPayload=$payload" "$PSScriptRoot\115Local-1.9.2.iss"
+& "$build\Inno\ISCC.exe" /Q @defines "/DCompilerFiles=$ToolCache" "/DPayload=$payload" "$PSScriptRoot\115Local-1.9.3.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
 
 $suffix = if ($Smart) { '-Smart' } elseif ($Lite) { '-Lite' } else { '' }
-$exe = Join-Path $root "dist\115Local-1.9.2-win-x64$suffix-Setup.exe"
+$exe = Join-Path $root "dist\115Local-1.9.3-win-x64$suffix-Setup.exe"
 $test = Join-Path $build 'test install'
 $client = Join-Path $test 'release\115Local.exe'
 $flags = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /VERIFYSETUP=1 /NOICONS /DIR=""$test"""
@@ -142,7 +142,7 @@ if ($TestDesktop) {
     if (!$ui.empty -or !$ui.mosaic -or !$ui.tidy -or $ui.error) { throw "New library UI failed: $($ui | ConvertTo-Json)" }
     Invoke-Checked $client '--player-test' 40
     if ((Get-Content "$test\data\player-test.txt" -Raw) -notmatch 'PASS') { throw 'Playback failed' }
-    Invoke-Checked $client '--mosaic-test --render-grid' 65
+    Invoke-Checked $client '--mosaic-test --render-grid --relay-grid' 65
     if ((Get-Content "$test\data\mosaic-render.txt" -Raw) -notmatch 'PASS') { throw 'Multi-view playback failed' }
     Write-Output 'PASS WebView2 empty library, two-part playback and 4/6/8 streams'
 }

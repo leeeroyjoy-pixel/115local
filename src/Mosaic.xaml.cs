@@ -365,7 +365,7 @@ partial class Mosaic : Window
             message.Text=text;message.Foreground=failed?Alert:Muted;
             message.Visibility=Visibility.Visible;retry.Visibility=failed?Visibility.Visible:Visibility.Collapsed;
         }
-        public void Load(Movie m)
+        public void Load(Movie m, StreamInfo? alternate = null)
         {
             bool pauseOnStart=Item==null?host.pauseAll:Paused;
             Cancel();Generation++;
@@ -374,9 +374,9 @@ partial class Mosaic : Window
             title.Text=m.code!=""?m.code:f.name;title.ToolTip=f.name;
             time.Text="";slider.Value=0;slider.IsEnabled=false;pin.IsEnabled=pause.IsEnabled=sound.IsEnabled=true;
             Show("准备播放…");Pause(pauseOnStart);
-            request=new();_ = Start(f,request.Token);
+            request=new();_ = Start(f,request.Token,alternate);
         }
-        async Task Start(Video f,CancellationToken ct)
+        async Task Start(Video f,CancellationToken ct,StreamInfo? alternate)
         {
             bool entered=false;
             try{
@@ -385,10 +385,10 @@ partial class Mosaic : Window
                 ct.ThrowIfCancellationRequested();
                 Show("连接中…");
                 string link;
-                if(host.testing)link=$"av://lavfi:color=c=0x{(int.Parse(f.id)*356789%0xffffff):X6}:s=320x180:r=15:d=60";
+                if(host.testing && host.fixture == null)link=$"av://lavfi:color=c=0x{(int.Parse(f.id)*356789%0xffffff):X6}:s=320x180:r=15:d=60";
                 else{
-                    relay=new Relay(host.lib);
-                    link=await relay.Prepare(f);
+                    relay=host.fixture?.Create(host.lib) ?? new Relay(host.lib, mosaic:true);
+                    link=await relay.Prepare(f,alternate);
                 }
                 ct.ThrowIfCancellationRequested();
                 if(surface.Handle==IntPtr.Zero)throw new InvalidOperationException();
@@ -397,29 +397,49 @@ partial class Mosaic : Window
                 player.Do("loadfile",link,"replace");
                 player.Do("set","pause",Paused?"yes":"no");
                 started=DateTime.UtcNow;loaded=true;
-                await Task.Delay(host.testing?40:360,ct);
+                // Do not start all the remaining streams while mpv is still probing the first pair.
+                if (!host.testing || host.fixture != null)
+                    for (int i=0; i<20 && !Ready; i++) await Task.Delay(200,ct);
             }
             catch(Exception ex){
                 if(!ct.IsCancellationRequested&&!host.disposed){
                     Cancel();
-                    Show("连接失败，请重试或换片",true);
+                    Show(ex.GetType()==typeof(Exception) ? ex.Message : "连接失败，请重试或换片",true);
                     Paths.Log("mosaic start "+ex.GetType().Name);
                     if(host.testing)host.testError=ex.ToString();
                 }
             }
             finally{if(entered)host.connect.Release();}
         }
+        bool software;
+        void Failed(string reason)
+        {
+            string error = relay?.Failure ?? "";
+            Paths.Log($"mosaic tile={Number.Text} {reason} {error}");
+            if (!Ready && relay?.Alternate is StreamInfo stream && Item!=null)
+            {
+                Load(Item,stream); Show("正在切换到 115 在线播放…");
+                return;
+            }
+            if(!Ready && !software && error=="" && player!=null && Item!=null && !host.testing){
+                software=true;
+                player.Do("set","hwdec","no");
+                Load(Item); Show("正在改用软件解码…");
+                return;
+            }
+            Cancel(); Show(reason + (error=="" ? "，请重试或换片" : " · " + error),true);
+        }
         static string Clock(double n)=>TimeSpan.FromSeconds(Math.Clamp(n,0,359999)).ToString(@"hh\:mm\:ss");
         public void Tick()
         {
             if(!loaded||player==null)return;
             if(Ready && player.Flag("idle-active")){
-                Cancel();Show("播放中断，请重试或换片",true);return;
+                Failed("播放中断");return;
             }
             if(!Ready){
                 if(player.Val("video-params/w")<=0&&player.Val("width")<=0){
                     if((DateTime.UtcNow-started).TotalSeconds>35 || ((DateTime.UtcNow-started).TotalSeconds>3&&player.Flag("idle-active"))){
-                        Cancel();Show("无法播放，请重试或换片",true);
+                        Failed("无法播放");
                     }
                     return;
                 }

@@ -2,20 +2,24 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 namespace Local115;
-class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadline = null)
+partial class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadline = null)
 {
     public readonly string token = Guid.NewGuid().ToString("N");
     public readonly DateTime expires = deadline ?? DateTime.UtcNow.AddHours(24);
     public List<TRow> rows { get; private set; } = [];
     public int files, folders, skipped, nohash;
     public bool used;
+    public readonly List<string> conflicts = [];
+    public bool IsUndo => undoBatch != null;
+    public string AccountId => api.AccountId;
+    string? undoBatch;
     public TPlan? plan;
     readonly HashSet<string> excluded = new(opt.exclude);
     readonly List<TFile> items = [];
     // Only directories actually entered during the scan can be inferred to be empty.
     readonly HashSet<string> visited = [];
     static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
-    static bool Same(TFile x, TFile y) => x.id == y.id && x.parent == y.parent && x.folder == y.folder && x.full == y.full && x.name == y.name && (x.folder || x.hashed && x.sha == y.sha);
+    static bool Same(TFile x, TFile y) => x.id == y.id && x.parent == y.parent && x.folder == y.folder && x.full == y.full && x.name == y.name && (x.folder || x.hashed && x.sha == y.sha && (y.bytes == 0 || x.bytes == y.bytes));
     async Task<TInfo> Current(TFile f, CancellationToken ct)
     {
         var d = await api.Detail(f.id, ct);
@@ -65,7 +69,14 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
         Check(!used && scan == token && DateTime.UtcNow < expires, "扫描已失效，请重新扫描");
         var ids = indices.ToHashSet();
         var selected = rows.Where(r => ids.Contains(r.index)).ToArray();
-        Check(selected.Length > 0 && selected.Length == indices.Length && selected.Select(r => r.mode).Distinct().Count() == 1 && selected.All(r => r.action != ""), "每轮只能执行同一类清单中的可选项");
+        Check(selected.Length > 0 && selected.Length == indices.Length && selected.Select(r => r.mode).Distinct().Count() == 1 &&
+            selected.All(r => !r.conflict && r.mode switch {
+                "exact" => r.action == "trash" && r.keep != null && TidyRules.Duplicate(r.item, r.keep),
+                "ads" or "empty" => r.action == "trash",
+                "classify" or "flat" => r.action == "move" && r.name == r.item.name,
+                "clean" or "replace" or "undo" => r.action == "rename" && (r.mode == "undo") == IsUndo && r.target == r.item.parent && TidyRules.Valid(r.name),
+                _ => false
+            }), "每轮只能执行同一类清单中的可选项");
         var targets = selected.Select(x => x.item.id).ToHashSet();
         Check(targets.Count == selected.Length && selected.All(x => x.keep == null || !targets.Contains(x.keep.id)), "清单存在重复操作或涉及保留文件");
         List<TStep> steps = [];
@@ -73,17 +84,12 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
         foreach (var r in selected)
         {
             if (r.target.StartsWith('@') && refs.Add(r.target)) steps.Add(new("mkdir", null, root.id, root.full, r.target[1..]));
-            var f = r.item;
-            if (r.action == "move" && r.name != f.name)
-            {
-                steps.Add(new("rename", f, f.parent, f.dir, r.name)); f = f with { name = r.name };
-            }
-            steps.Add(new(r.action, f, r.target, r.dest, r.name, r.keep));
+            steps.Add(new(r.action, r.item, r.target, r.dest, r.name, r.keep));
         }
         return plan = new(Guid.NewGuid().ToString("N"), expires, root, opt, selected, steps.ToArray());
     }
     public static readonly JsonSerializerOptions Format = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    public record Pending(TStep step, string id, string log, int index);
+    public record Pending(TStep step, string id, string log, int index, string? account, string? batch, TFile? scope, string? undo);
     static string PendingPath(string logs) => Path.Combine(logs, "pending.json");
     static void Durable(string file, string text, bool append = false)
     {
@@ -105,7 +111,7 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
         }
         if (id == "") return false;
         var actual = (await api.Detail(id, ct)).item;
-        return actual.parent == s.target && actual.dir == s.dir && actual.name == s.name && actual.folder == (s.op == "mkdir") && (actual.folder || actual.sha == s.item!.sha);
+        return actual.id == id && actual.parent == s.target && actual.dir == s.dir && actual.name == s.name && actual.folder == (s.op == "mkdir") && (actual.folder || actual.sha == s.item!.sha && (actual.bytes == 0 || actual.bytes == s.item.bytes));
     }
     static FileStream Lock(string logs)
     {
@@ -119,6 +125,7 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
         string path = PendingPath(logs);
         if (!File.Exists(path)) return "没有待核验的操作";
         var p = JsonSerializer.Deserialize<Pending>(File.ReadAllText(path))!;
+        Check(p.account == null || p.account == api.AccountId, "请切换回提交此操作的账号复核");
         var s = p.step;
         string id = p.id;
         if (s.op == "mkdir" && id == "")
@@ -133,14 +140,15 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
         else
         {
             var d = (await api.Detail(id, ct)).item;
-            if (d.parent == s.target && d.name == s.name && d.dir == s.dir && d.sha == s.item!.sha) ok = true;
-            else Check(Same(d, s.item!), "状态与原文件及目标均不一致，请查看 pending.json 和 115 目录");
+            if (Same(s.item! with { parent=s.target, dir=s.dir, name=s.name }, d)) ok = true;
+            else Check(Same(s.item!, d), "状态与原文件及目标均不一致，请查看 pending.json 和 115 目录");
         }
+        if (ok) RememberRename(logs, p);
         Record(Path.Combine(logs, Path.GetFileName(p.log)), p.index, s, id, ok ? "复核符合预期" : "复核未见变更");
         File.Move(path, Path.Combine(logs, Guid.NewGuid() + "-audited.json"));
         return (ok ? "复核符合预期" : "复核未见变更") + "，未重发请求。请重新扫描。";
     }
-    async Task Before(TStep s, CancellationToken ct)
+    async Task<bool> Before(TStep s, CancellationToken ct)
     {
         if (s.item != null)
         {
@@ -149,19 +157,22 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
             if (s.op == "trash")
             {
                 if (s.item.folder) Check(d.empty && s.item.name is not ("云下载" or "星标") && (await api.List(s.item, ct)).Length == 0, "目录未通过双重验空，已保留");
-                return;
+                return true;
             }
         }
         var target = await api.Detail(s.target, ct);
-        Check(target.item.folder && target.item.full == s.dir && !TidyRules.Locked(target.item, opt.protect) && !excluded.Contains(s.target) && !target.ancestors.Any(excluded.Contains) && (root.id == "0" || s.target == root.id || target.ancestors.Contains(root.id)), "目标目录已变化");
+        Check(target.item.folder && target.item.id == s.target && target.item.full == s.dir && !TidyRules.Locked(target.item, opt.protect) && !excluded.Contains(s.target) && !target.ancestors.Any(excluded.Contains) && (root.id == "0" || s.target == root.id || target.ancestors.Contains(root.id)), "目标目录已变化");
         var list = await api.List(target.item, ct);
-        Check(!list.Any(x => TidyRules.Norm(x.name) == TidyRules.Norm(s.name)), "目标已出现重名，请重新扫描");
+        if (s.op == "rename")
+            Check(list.Any(f => Same(s.item!, f) && !TidyRules.Locked(f,opt.protect)), "源文件已变化，请重新扫描");
+        return !list.Any(x => TidyRules.Norm(x.name) == TidyRules.Norm(s.name));
     }
     // Rebuild suggestions from verified operations. Never reuse row numbers, approvals,
     // or extend the original scan's lifetime when continuing with another category.
     TidyRun Next(IReadOnlyList<(TStep step, string id)> changes)
     {
         var next = new TidyRun(api, root, opt, logs, expires);
+        if (IsUndo) return next;
         next.visited.UnionWith(visited);
         next.excluded.UnionWith(excluded);
         var filesById = items.ToDictionary(f => f.id);
@@ -202,6 +213,13 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
             else if (!next.visited.Contains(item.id) && !next.excluded.Contains(item.id)) next.skipped++;
         }
         next.rows = TidyRules.Make(root, opt, next.items, empty, next.excluded);
+        if (conflicts.Count > 0)
+        {
+            var mode = plan!.rows[0].mode;
+            var missed = plan.rows.Select(x=>x.item.id).Except(changes.Select(x=>x.id)).ToHashSet();
+            foreach (var r in next.rows.Where(x=>x.mode == mode && missed.Contains(x.item.id)).ToArray())
+                next.rows[r.index] = r with { mode="conflict", forMode=mode, action="", conflict=true, reason="执行前发现目标重名，跳过" };
+        }
         return next;
     }
 
@@ -214,12 +232,14 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
         using var l = Lock(logs);
         string pending = PendingPath(logs);
         Check(!File.Exists(pending), "上次操作尚未核验，请先复核");
+        if (p.steps.Any(s => s.op == "rename")) OpenHistory(logs).Dispose();
         string path = Path.Combine(logs, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + p.token);
         Durable(path + ".json", JsonSerializer.Serialize(new { digest, plan = p }, Format));
         string log = path + ".csv";
         Durable(log, "\uFEFF时间,步骤,动作,项目ID,源路径,目标,状态\r\n");
         var refs = new Dictionary<string, string>();
         var changes = new List<(TStep step, string id)>(p.steps.Length);
+        int i = 0;
         foreach (var block in p.steps.Chunk(50))
         {
             await Current(root, ct);
@@ -227,16 +247,25 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
             {
                 ct.ThrowIfCancellationRequested();
                 var s = original.target.StartsWith('@') ? original with { target = refs[original.target] } : original;
-                var i = verified + 1;
+                i++;
                 progress($"已核验 {verified} / {p.steps.Length} 步 · " + (s.item?.name ?? s.name));
-                try { await Before(s, ct); }
+                bool available;
+                try { available = await Before(s, ct); }
                 catch { Record(log, i, s, s.item?.id ?? "", "未提交，前置核验中止"); throw; }
+                if (!available)
+                {
+                    Check(s.item != null, "新建目录目标已被占用，请重新扫描");
+                    conflicts.Add(s.item!.full + " → " + s.dir.TrimEnd('/') + "/" + s.name);
+                    Record(log, i, s, s.item.id, "目标重名，跳过");
+                    continue;
+                }
                 ct.ThrowIfCancellationRequested();
                 Check(DateTime.UtcNow < expires, "清单已到期，请重新扫描");
                 var id = s.item?.id ?? "";
+                Pending Entry() => new(s, id, Path.GetFileName(log), i, api.AccountId, p.token, root, undoBatch);
                 void Save()
                 {
-                    Durable(pending + ".tmp", JsonSerializer.Serialize(new Pending(s, id, Path.GetFileName(log), i), Format));
+                    Durable(pending + ".tmp", JsonSerializer.Serialize(Entry(), Format));
                     File.Move(pending + ".tmp", pending, true);
                 }
                 Save(); Record(log, i, s, id, "待核验");
@@ -244,6 +273,7 @@ class TidyRun(ITidy api, TFile root, TOptions opt, string logs, DateTime? deadli
                 var result = await api.Write(s, CancellationToken.None);
                 if (s.op == "mkdir") { id = result; Save(); refs["@" + s.name] = id; }
                 Check(await Verify(api, s, id, CancellationToken.None), "115 返回结果尚未核实，请稍后复核");
+                RememberRename(logs, Entry());
                 Record(log, i, s, id, "已核验"); File.Delete(pending);
                 changes.Add((s, id));
                 verified++;

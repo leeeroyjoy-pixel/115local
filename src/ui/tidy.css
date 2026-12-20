@@ -1,6 +1,16 @@
 .tPicked{font-size:11px;color:#88ead6;padding:1px 5px;border-radius:5px;background:#12362e}
-#tidyNav{background:#162a2c;color:#89dacf;margin-top:4px}
-#tidyNav.active{background:#20504c;color:#eafffb}
+#tidyNav{background:#2a221d;color:#f1c18e;margin-top:4px}
+#tidyNav.active{background:#47321f;color:#ffe5cc}
+#sync small{font-size:11px;background:#174e9d;border-radius:5px;padding:2px 5px}
+body.tidyOpen #sync{display:none}
+.tNotice{padding:12px 16px;border-radius:10px;border:1px solid #554132;background:#2a221d;color:#dfc4ae;line-height:1.65;margin-bottom:16px;font-size:13px}
+.tNotice b,#tTabs .tWarning,#tTabs .tWarning small{color:#ffbe86}
+.tPaths{padding:12px 16px;line-height:1.7;font-size:13px;color:#cad2de;overflow-wrap:anywhere;user-select:text;white-space:pre-wrap}
+.tPaths+.tPaths{border-top:1px solid var(--border)}
+.tPaths small{color:var(--muted)}
+.tPaths div+div{color:#89e0ce}
+#tDialog summary,#tMsg summary{cursor:pointer;color:#ffbe86}
+#tMsg details{user-select:text}
 body.tidyOpen #nav .active{background:none;color:#afb7c6;font-weight:400}
 #tidy{position:absolute;inset:var(--head) 0 0;z-index:4;padding:26px 32px 54px;overflow:auto;background:var(--base)}
 .tLine{display:flex;align-items:center;flex-wrap:wrap;gap:10px}

@@ -6,7 +6,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 namespace Local115;
-record StreamInfo(string Url, string Cookie, bool Original);
+record StreamInfo(string Url, string Cookie, bool Original, StreamInfo? Alternate = null);
 static partial class Drive
 {
     public const string Agent = "Drive115Local/1.0";
@@ -23,7 +23,7 @@ static partial class Drive
         try { return Encoding.Unicode.GetString(bytes); } finally { CryptographicOperations.ZeroMemory(bytes); }
     }
     static string S(this JsonElement o, string key) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(key, out var v) ? v.ToString() : "";
-    static async Task<(JsonElement json, string cookie)> Query(string url, string? auth = null, string? post = null, CancellationToken cancel = default)
+    static async Task<(JsonElement json, string cookie)> Query(string url, string? auth = null, string? post = null, CancellationToken cancel = default, bool retryPlayback = false)
     {
         using var req = new HttpRequestMessage(post == null ? HttpMethod.Get : HttpMethod.Post, url);
         req.Headers.UserAgent.ParseAdd(Agent);
@@ -34,6 +34,16 @@ static partial class Drive
         }
         if (post != null) req.Content = new StringContent(post, Encoding.UTF8, "application/x-www-form-urlencoded");
         using var res = await api.SendAsync(req, cancel);
+        if (retryPlayback && post == null && (int)res.StatusCode is 429 or 502 or 503 or 504)
+        {
+            var retry = res.Headers.RetryAfter;
+            var delay = retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow ?? TimeSpan.FromSeconds(2);
+            if (delay <= TimeSpan.FromSeconds(8))
+            {
+                await Task.Delay(delay < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : delay, cancel);
+                return await Query(url, auth, cancel: cancel);
+            }
+        }
         if (!res.IsSuccessStatusCode) throw new Exception("115 请求失败，状态 " + (int)res.StatusCode);
         var cookie = res.Headers.TryGetValues("Set-Cookie", out var cs) ? string.Join("; ", cs.Select(x => x.Split(';')[0])) : "";
         using var doc = JsonDocument.Parse(await res.Content.ReadAsByteArrayAsync(cancel));
@@ -159,13 +169,16 @@ static partial class Drive
     public static async Task<StreamInfo> Stream(Library lib, Video v, CancellationToken ct = default)
     {
         var s = Current(lib);
-        var d = (await Query(Web + "category/get?cid=" + v.id, s, cancel: ct)).json;
+        var d = (await Query(Web + "category/get?cid=" + v.id, s, cancel: ct, retryPlayback:true)).json;
         if (!string.Equals(d.S("sha1"), v.sha1, StringComparison.OrdinalIgnoreCase) || d.S("pick_code") == "") throw new Exception("文件已变动，请重新同步");
-        var (p, token) = await Query(Web + "files/video?pickcode=" + Uri.EscapeDataString(d.S("pick_code")), s, cancel: ct);
-        var link = p.S("origin_file_url"); bool native = !string.IsNullOrEmpty(link);
-        if (!native) link = p.S("video_url");
-        if (!Uri.TryCreate(link, UriKind.Absolute, out var u) || u.Scheme != "https" || !(u.Host.EndsWith(".115.com") || u.Host == "115.com")) throw new Exception("暂无可用的 115 播放地址");
-        return new(link, native ? token : s, native);
+        var (p, token) = await Query(Web + "files/video?pickcode=" + Uri.EscapeDataString(d.S("pick_code")), s, cancel: ct, retryPlayback:true);
+        static bool Allowed(string link) => Uri.TryCreate(link, UriKind.Absolute, out var u) &&
+            u.Scheme == "https" && (u.Host.EndsWith(".115.com", StringComparison.Ordinal) || u.Host == "115.com");
+        var link = p.S("origin_file_url");
+        var preview = p.S("video_url");
+        StreamInfo? hls = preview != link && Allowed(preview) ? new(preview,s,false) : null;
+        if (Allowed(link)) return new(link,token,true,hls);
+        return hls ?? throw new Exception("暂无可用的 115 播放地址");
     }
     public static async Task<HttpResponseMessage> Request(StreamInfo info, string? range, CancellationToken ct)
     {

@@ -4,6 +4,8 @@ for(const [id,icon,label] of [['back','back',''],['blur','eye',''],['sync','sync
 $('#sort').innerHTML=opts(sorts);
 $('#nav').onclick=ev=>{let n=ev.target.closest('[data-mode]');if(n)go(n.dataset.mode)};
 $('#back').onclick=prev;$('#settings').onclick=settingsPage;
+$('#sync').insertAdjacentHTML('beforeend','<small>只读</small>');
+$('#sync').title='读取 115 文件清单，仅更新本地片库';
 $('#sync').onclick=()=>post('sync');
 $('#progress').onclick=()=>post('cancel');
 $('#filter').onclick=()=>{buildFilters();$('#filters').hidden=!$('#filters').hidden;$('#filter').classList.toggle('open',!$('#filters').hidden);draw(true)};
